@@ -1,0 +1,25 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "University Gate (CPU)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/backend/main.py",
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/.venv/bin/python",
+      "console": "integratedTerminal",
+      "env": { "CUDA_VISIBLE_DEVICES": "" }
+    },
+    {
+      "name": "Run AI self-test",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/test_ocr.py",
+      "cwd": "${workspaceFolder}",
+      "python": "${workspaceFolder}/.venv/bin/python",
+      "console": "integratedTerminal",
+      "env": { "CUDA_VISIBLE_DEVICES": "" }
+    }
+  ]
+}

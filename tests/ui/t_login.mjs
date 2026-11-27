@@ -1,0 +1,16 @@
+import chromium from '@sparticuz/chromium';
+import puppeteer from 'puppeteer-core';
+const browser = await puppeteer.launch({ args: [...chromium.args, '--no-sandbox'], executablePath: await chromium.executablePath(), headless: 'shell', defaultViewport: { width: 1440, height: 900 } });
+const page = await browser.newPage();
+const problems = [];
+page.on('console', m => { if (['error', 'warning'].includes(m.type())) problems.push('console.' + m.type() + ': ' + m.text()); });
+page.on('pageerror', e => problems.push('pageerror: ' + e.message));
+page.on('requestfailed', r => problems.push('requestfailed: ' + r.url() + ' ' + (r.failure() || {}).errorText));
+page.on('response', r => { if (r.status() >= 400) problems.push('http ' + r.status() + ' ' + r.url()); });
+await page.goto('http://127.0.0.1:8123/', { waitUntil: 'networkidle0' });
+await page.waitForSelector('.login-card');
+await new Promise(r => setTimeout(r, 900));
+await page.screenshot({ path: '/tmp/bt/shot_login.png' });
+console.log('title:', await page.title());
+console.log('problems:', JSON.stringify(problems, null, 1));
+await browser.close();

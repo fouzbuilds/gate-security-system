@@ -1,0 +1,33 @@
+import chromium from '@sparticuz/chromium';
+import puppeteer from 'puppeteer-core';
+const browser = await puppeteer.launch({ args: [...chromium.args, '--no-sandbox'], executablePath: await chromium.executablePath(), headless: 'shell', defaultViewport: { width: 1440, height: 900 } });
+const page = await browser.newPage();
+const problems = [];
+const ignore = (u) => u.includes('/video_feed') || u.includes('/api/snapshot');
+page.on('console', m => { if (['error', 'warning'].includes(m.type())) problems.push('console.' + m.type() + ': ' + m.text()); });
+page.on('pageerror', e => problems.push('pageerror: ' + e.message));
+page.on('requestfailed', r => { if (!ignore(r.url())) problems.push('requestfailed: ' + r.url() + ' ' + (r.failure() || {}).errorText); });
+page.on('response', r => { if (r.status() >= 400 && !ignore(r.url())) problems.push('http ' + r.status() + ' ' + r.url()); });
+const wait = (ms) => new Promise(r => setTimeout(r, ms));
+await page.goto('http://127.0.0.1:8123/', { waitUntil: 'networkidle0' });
+await page.waitForSelector('.login-card');
+await page.type('input[name=username]', 'admin'); await page.type('input[name=password]', 'admin123');
+await page.click('button[type=submit]');
+await page.waitForFunction(() => document.querySelector('.login-card h1')?.textContent.includes('new password'));
+await page.screenshot({ path: '/tmp/bt/shot_password.png' });
+const inputs = await page.$$('.login-card input');
+await inputs[0].type('admin123'); await inputs[1].type('Admin#Pass1'); await inputs[2].type('Admin#Pass1');
+await page.click('button[type=submit]');
+await page.waitForSelector('.shell');
+await wait(1500);
+const routes = (process.env.ROUTES || 'home,live,alerts,events,search,reports,records,users,audit,settings').split(',');
+for (const r of routes) {
+  await page.evaluate((r) => { location.hash = '#/' + r; }, r);
+  await wait(1600);
+  await page.screenshot({ path: `/tmp/bt/shot_${r}.png` });
+  const title = await page.$eval('#page-title', e => e.textContent);
+  const err = await page.$$eval('.card .empty b', els => els.map(e => e.textContent).filter(t => t.includes('could not load')));
+  console.log(r.padEnd(9), 'title="' + title + '"', err.length ? 'LOAD ERROR' : 'ok');
+}
+console.log('problems:', JSON.stringify(problems, null, 1));
+await browser.close();

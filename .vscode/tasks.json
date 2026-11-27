@@ -1,0 +1,9 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    { "label": "Setup (one time)", "type": "shell", "command": "./setup.sh", "problemMatcher": [] },
+    { "label": "Run University Gate", "type": "shell", "command": "./run.sh", "problemMatcher": [], "isBackground": true },
+    { "label": "Test AI pipeline", "type": "shell", "command": ".venv/bin/python test_ocr.py", "problemMatcher": [] },
+    { "label": "Download models", "type": "shell", "command": ".venv/bin/python download_models.py", "problemMatcher": [] }
+  ]
+}

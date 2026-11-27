@@ -1,0 +1,26 @@
+# University Gate - CPU-only requirements (no PyTorch, no Ultralytics, no CUDA)
+#
+# Vehicle detector : YOLO11n (nano) ONNX      -> onnxruntime
+# Plate detector   : YOLOv9-tiny ONNX         -> onnxruntime
+# OCR              : en_PP-OCRv5_mobile_rec   -> onnxruntime via rapidocr
+# Removed: easyocr, ultralytics, torch, torchvision
+
+fastapi
+uvicorn[standard]
+python-multipart
+opencv-python-headless
+numpy
+onnxruntime            # CPU build. Do NOT install onnxruntime-gpu.
+tzdata                 # time-zone database (needed on Windows; harmless elsewhere)
+
+# "rapidocr" itself is installed with --no-deps (run.sh/run.bat do it), because otherwise it
+# pulls the non-headless opencv-python. Its small dependencies are listed here instead:
+colorlog
+omegaconf
+pyclipper
+PyYAML
+requests
+Shapely
+six
+tqdm
+Pillow
