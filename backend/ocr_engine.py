@@ -1,6 +1,6 @@
 """
 ocr_engine.py
-Lightweight, CPU-only number-plate OCR for University Gate.
+Lightweight number-plate OCR for University Gate (CPU by default; GPU when device.py finds one).
 
 Model : en_PP-OCRv5_mobile_rec  (PaddleOCR PP-OCRv5 English *recognition-only*
         model, ~8 MB, exported to ONNX and run by ONNX Runtime CPU through the
@@ -139,8 +139,8 @@ class PlateOCR:
     def load(self) -> bool:
         t0 = time.perf_counter()
         try:
-            # Hard-disable GPU before anything imports a runtime.
-            os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
+            if config.DEVICE == "cpu":
+                os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
             os.makedirs(MODEL_DIR, exist_ok=True)
 
             from rapidocr.ch_ppocr_rec import TextRecognizer
@@ -151,31 +151,56 @@ class PlateOCR:
             from rapidocr.utils.log import logger as _rapid_log
             _rapid_log.setLevel("WARNING")        # silence the wrapper's own chatter; we log what matters
 
+            import device as _dev
             threads = config.cpu_threads()
             lang, version, size = _parse_model_name(MODEL_NAME)
-            cfg = ParseParams.load(_rapid_main.DEFAULT_CFG_PATH)
-            cfg = ParseParams.update_batch(cfg, {
-                "Global.log_level": "warning",
-                "Rec.engine_type": EngineType.ONNXRUNTIME,   # CPU provider only
-                "Rec.lang_type": lang,
-                "Rec.model_type": size,
-                "Rec.ocr_version": version,
-                "Rec.rec_batch_num": 4,
-                "EngineConfig.onnxruntime.use_cuda": False,
-                "EngineConfig.onnxruntime.use_dml": False,
-                "EngineConfig.onnxruntime.intra_op_num_threads": threads,
-                "EngineConfig.onnxruntime.inter_op_num_threads": 1,
-            })
-            cfg.Global.model_root_dir = MODEL_DIR
-            cfg.Rec.engine_cfg = cfg.EngineConfig[cfg.Rec.engine_type.value]
-            cfg.Rec.font_path = None
-            cfg.Rec.model_root_dir = cfg.Global.model_root_dir
-            if MODEL_PATH_OVERRIDE:
-                if not os.path.isfile(MODEL_PATH_OVERRIDE):
-                    raise FileNotFoundError(f"UGV_OCR_MODEL_PATH not found: {MODEL_PATH_OVERRIDE}")
-                cfg.Rec.model_path = MODEL_PATH_OVERRIDE
-            self._rec = TextRecognizer(cfg.Rec)
+            want = _dev.wanted_providers()
+            use_cuda = "CUDAExecutionProvider" in want
+            use_dml = "DmlExecutionProvider" in want
+            use_coreml = "CoreMLExecutionProvider" in want
+            fallback = ""
+            for attempt in ("gpu", "cpu"):
+                if attempt == "cpu":
+                    use_cuda = use_dml = use_coreml = False
+                cfg = ParseParams.load(_rapid_main.DEFAULT_CFG_PATH)
+                cfg = ParseParams.update_batch(cfg, {
+                    "Global.log_level": "warning",
+                    "Rec.engine_type": EngineType.ONNXRUNTIME,
+                    "Rec.lang_type": lang,
+                    "Rec.model_type": size,
+                    "Rec.ocr_version": version,
+                    "Rec.rec_batch_num": 4,
+                    "EngineConfig.onnxruntime.use_cuda": use_cuda,
+                    "EngineConfig.onnxruntime.use_dml": use_dml,
+                    "EngineConfig.onnxruntime.use_coreml": use_coreml,
+                    "EngineConfig.onnxruntime.cuda_ep_cfg.device_id": config.GPU_DEVICE_ID,
+                    "EngineConfig.onnxruntime.intra_op_num_threads": threads,
+                    "EngineConfig.onnxruntime.inter_op_num_threads": 1,
+                })
+                cfg.Global.model_root_dir = MODEL_DIR
+                cfg.Rec.engine_cfg = cfg.EngineConfig[cfg.Rec.engine_type.value]
+                cfg.Rec.font_path = None
+                cfg.Rec.model_root_dir = cfg.Global.model_root_dir
+                if MODEL_PATH_OVERRIDE:
+                    if not os.path.isfile(MODEL_PATH_OVERRIDE):
+                        raise FileNotFoundError(f"UGV_OCR_MODEL_PATH not found: {MODEL_PATH_OVERRIDE}")
+                    cfg.Rec.model_path = MODEL_PATH_OVERRIDE
+                try:
+                    self._rec = TextRecognizer(cfg.Rec)
+                    prov = self._rec.session.session.get_providers()[0]       # what ONNX Runtime REALLY activated
+                    if attempt == "gpu" and (use_cuda or use_dml or use_coreml) and not _dev.is_gpu(prov):
+                        fallback = "the GPU provider was requested for OCR but ONNX Runtime did not activate it"
+                        continue
+                    break
+                except Exception as ge:
+                    if attempt == "cpu" or not (use_cuda or use_dml or use_coreml):
+                        raise
+                    fallback = f"OCR GPU initialisation failed: {type(ge).__name__}: {str(ge)[:120]}"
             self._threads = threads
+            self._provider = prov
+            _dev.note_ocr(self.model_name, prov, fallback, time.perf_counter() - t0)
+            if fallback:
+                log.warning("%s -> OCR runs on CPU instead", fallback)
 
             # warm-up so the first real plate is not slow
             self._run([np.full((48, 160, 3), 255, np.uint8)])
@@ -183,8 +208,8 @@ class PlateOCR:
             self.error = ""
             if MODEL_PATH_OVERRIDE:
                 log.warning("Using a custom model file from UGV_OCR_MODEL_PATH: %s", MODEL_PATH_OVERRIDE)
-            log.info("OCR model loaded: %s | CPU mode (ONNX Runtime, %d thread(s), no GPU/CUDA) | load time %.2fs",
-                     self.model_name, threads, time.perf_counter() - t0)
+            log.info("OCR model loaded: %s | provider %s (%s) | load time %.2fs",
+                     self.model_name, prov, "GPU" if _dev.is_gpu(prov) else "CPU", time.perf_counter() - t0)
             return True
         except Exception as e:  # missing package, download failed, corrupt model ...
             self.ready = False
@@ -197,8 +222,11 @@ class PlateOCR:
     # -- inference ----------------------------------------------------------
     def _run(self, imgs: List[np.ndarray]):
         from rapidocr.ch_ppocr_rec import TextRecInput
+        import device as _dev
+        t0 = time.perf_counter()
         with self._lock:
             out = self._rec(TextRecInput(img=imgs))
+        _dev.record("ocr", (time.perf_counter() - t0) * 1000)
         return list(out.txts or []), list(out.scores or [])
 
     @staticmethod

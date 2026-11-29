@@ -1,47 +1,11 @@
-# Python
-__pycache__/
-*.py[cod]
-*$py.class
 .venv/
-venv/
-.env/
-.pytest_cache/
-.coverage
-htmlcov/
-*.egg-info/
-dist/
-build/
-
-# Environment and secrets - never commit real credentials
-.env
-ugv.env
-*.env
-!ugv.env.example
-
-# Runtime data - database, pictures, uploads and backups
+__pycache__/
+*.pyc
+.gpu
 data/
-*.db
-*.sqlite
-*.sqlite3
-*.log
-
-# AI models - downloaded on first run, see models/README.md
-models/*.onnx
+ugv.env
 models/*.part
 models/en_PP-OCRv5*
-models/*.bin
-
-# Test video is a large binary - upload it separately if needed
-samples/*.mp4
-samples/*.mov
-samples/*.avi
-
-# OS and editor
-.DS_Store
-Thumbs.db
-.idea/
-*.swp
-*.swo
-
-# Node / browser tests
-node_modules/
+models/*.onnx
+models/*.part
+.pytest_cache/

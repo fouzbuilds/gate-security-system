@@ -1,0 +1,8 @@
+# Dataset description for training a plate detector (Ultralytics YOLO format). Copy to data.yaml and edit `path`.
+# On Kaggle the path looks like /kaggle/input/<your-dataset-name>
+path: /kaggle/input/my-plate-dataset
+train: images/train
+val: images/val
+test: images/test      # optional, used once at the very end
+names:
+  0: license_plate

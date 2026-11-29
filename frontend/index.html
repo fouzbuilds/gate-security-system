@@ -3,11 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#f4f8fc">
-  <title>University Gate · Number Plate Recognition</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%2325c7dd'/%3E%3Cstop offset='1' stop-color='%232354d4'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M16 2C16 2 6 13 6 20a10 10 0 0 0 20 0C26 13 16 2 16 2z' fill='url(%23g)'/%3E%3C/svg%3E">
+  <meta name="theme-color" content="#242424">
+  <title>NPRS · University of Layyah</title>
+  <link rel="icon" type="image/png" href="/assets/brand/favicon-64.png">
+  <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png">
+  <link rel="preload" href="/assets/brand/ul-logo-512.png" as="image">
+  <link rel="preload" href="/assets/brand/building-side.webp" as="image">
   <link rel="preload" href="/fonts/outfit-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/css/app.css">
+  <link rel="stylesheet" href="/css/brand.css">
+  <link rel="stylesheet" href="/css/login.css">
 </head>
 <body>
   <!-- Icons: one inline sprite, so the page needs nothing from the internet -->
@@ -70,11 +75,11 @@
   <canvas id="fx" aria-hidden="true"></canvas>
 
   <div id="app" role="application">
-    <div class="boot" id="boot"><svg class="boot-drop"><use href="#i-drop"/></svg></div>
+    <div class="boot" id="boot"><img class="boot-logo" src="/assets/brand/ul-logo-128.png" alt="University of Layyah" width="72" height="72"></div>
   </div>
   <div id="toasts" aria-live="polite" aria-atomic="false"></div>
   <div id="modal-root"></div>
-  <noscript><p style="padding:2rem;font-family:sans-serif">University Gate needs JavaScript. Please enable it in your browser.</p></noscript>
+  <noscript><p style="padding:2rem;font-family:sans-serif">NPRS needs JavaScript. Please enable it in your browser.</p></noscript>
   <script type="module" src="/js/main.js"></script>
 </body>
 </html>

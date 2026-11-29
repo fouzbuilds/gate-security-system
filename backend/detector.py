@@ -1,6 +1,7 @@
 """
 detector.py
-Vehicle detection + plate reading, all on CPU with ONNX Runtime (no PyTorch, no Ultralytics, no CUDA).
+Vehicle detection + plate reading with ONNX Runtime: GPU when a working GPU provider is found (device.py), otherwise CPU.
+No PyTorch, no Ultralytics package.
 
 Pipeline (the public methods used by main.py are unchanged):
   frame -> YOLO11n (nano) vehicle boxes            detect_vehicles()
@@ -22,11 +23,14 @@ import time
 import cv2
 import numpy as np
 
-# Force CPU everywhere: hide any GPU from PyTorch/ONNX before they are imported.
-os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
+# A GPU is only hidden when the administrator chose UGV_DEVICE=cpu (see device.py / docs/GPU.md).
+import config as _cfg
+if _cfg.DEVICE == "cpu":
+    os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
 
 import ai_models
 import config
+import device
 import ocr_engine
 import plate_locator
 import plates
@@ -59,7 +63,7 @@ class Detector:
     def _load(self):
         errors = []
         log = ai_models.log
-        log.info("AI Device: CPU (ONNX Runtime, %d thread(s), no GPU/CUDA)", config.cpu_threads())
+        log.info("AI device setting: %s | ONNX Runtime providers available: %s", config.DEVICE, ", ".join(device.available_providers()) or "none")
         try:
             t0 = time.perf_counter()
             self._vehicle = ai_models.OnnxVehicleDetector(config.VEHICLE_MODEL, config.VEHICLE_IMGSZ,
@@ -87,6 +91,11 @@ class Detector:
         else:
             errors.append(f"OCR: {self._ocr.error}")
         self.loading_error = " | ".join(errors)
+        sm = device.summary()
+        for role, m in sm["models"].items():
+            log.info("Running %s on: %s%s", role, m["provider"], " (GPU)" if m["gpu"] else " (CPU)")
+        if not sm["gpu_active"]:
+            log.info("AI is running on the CPU%s", "" if sm["gpu_available"] or config.DEVICE == "cpu" else " (no usable GPU provider found, see docs/GPU.md)")
         # `ready` flips last, after every model was attempted, so no vehicle can cross
         # the line while OCR is still loading.
         self.ready = self._vehicle is not None

@@ -1,0 +1,8 @@
+# OPTIONAL: GPU acceleration. Use INSTEAD of `onnxruntime` from requirements.txt (never install both in one environment).
+# Pick the line for your hardware, then set UGV_DEVICE=auto (default) or the provider name in ugv.env. See docs/GPU.md.
+#
+# NVIDIA (CUDA 12.x + cuDNN 9 installed, recent driver):
+onnxruntime-gpu>=1.19
+#
+# Windows with any DirectX 12 GPU (NVIDIA / AMD / Intel) - comment the line above and use:
+# onnxruntime-directml>=1.19

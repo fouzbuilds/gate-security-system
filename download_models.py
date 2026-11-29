@@ -1,33 +1,18 @@
 """
-download_models.py - fetch every AI model once (needs internet), so the app can run fully offline later.
+download_models.py - fetch the AI models NPRS needs (needs internet once), so the app can then run fully offline.
 
-    python download_models.py
+    python download_models.py              # only the REQUIRED models that are missing (vehicle, plate, OCR)
+    python download_models.py --status     # what is present / missing / reusable, no download
+    python download_models.py --optional yolo11s     # one optional model (see docs/MODELS.md)
 
-Vehicle (YOLO11n) and plate (YOLOv9-t) models are already in models/, this only re-downloads them if missing.
-The OCR model en_PP-OCRv5_mobile_rec is downloaded into models/ on first use.
+Existing files are never downloaded again, and a compatible file that you already placed in models/ (even under another
+name) is reused. Every download is checked for size and SHA-256 and test-loaded before it is kept.
+Same tool with more options: python tools/models.py --help
 """
 import os
+import runpy
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "backend"))
-import ai_models
-import config
-import ocr_engine
-
-ok = True
-for name in (config.VEHICLE_MODEL, config.PLATE_MODEL):
-    try:
-        print("OK  ", ai_models.ensure_model_file(name))
-    except Exception as e:
-        ok = False
-        print("FAIL", name, "-", e)
-
-eng = ocr_engine.PlateOCR()
-if eng.load():
-    print("OK   OCR model", config.OCR_MODEL, "ready in", config.MODELS_DIR)
-else:
-    ok = False
-    print("FAIL OCR model:", eng.error)
-    print("     Check the internet connection and run this script again.")
-print("\nAll models ready - the app can now run offline." if ok else "\nSome models are missing (see above).")
-sys.exit(0 if ok else 1)
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.argv = [os.path.join(HERE, "tools", "models.py")] + (["status"] if "--status" in sys.argv else ["download"] + [a for a in sys.argv[1:] if a != "--status"])
+runpy.run_path(os.path.join(HERE, "tools", "models.py"), run_name="__main__")

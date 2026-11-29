@@ -1,7 +1,7 @@
 // sfx.js - click / event sounds made with the Web Audio API (no sound files, works offline).
 // Every kind of click has its own sound; pitch is nudged a little each time so it never feels robotic.
 const KEY = "ugv_sfx";
-const state = Object.assign({ on: true, vol: 0.55, hover: false }, safeParse(localStorage.getItem(KEY)));
+const state = Object.assign({ on: false, vol: 0.55, hover: false }, safeParse(localStorage.getItem(KEY)));   // fresh install: sounds off
 let ctx = null, master = null, lastHover = 0;
 
 function safeParse(s) { try { return JSON.parse(s) || {}; } catch { return {}; } }

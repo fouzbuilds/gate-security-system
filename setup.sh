@@ -1,5 +1,5 @@
 #!/bin/bash
-# University Gate - one-time setup (Linux, CPU-only). Creates a private virtual environment in .venv
+# University Gate - one-time setup (Linux). Default = CPU; ./setup.sh --gpu installs the NVIDIA GPU runtime (docs/GPU.md). Creates a private virtual environment in .venv
 # so nothing is installed system-wide.   Usage:  ./setup.sh
 set -e
 cd "$(dirname "$0")"
@@ -16,8 +16,15 @@ $PY -m venv .venv
 . .venv/bin/activate
 python -m pip install --upgrade pip -q
 
-echo "[2/3] Installing CPU-only requirements (no PyTorch, no CUDA) ..."
-pip install -r requirements.txt
+if [ "$1" = "--gpu" ]; then
+  echo "[2/3] Installing requirements with the GPU runtime (onnxruntime-gpu) ..."
+  grep -v '^onnxruntime' requirements.txt > .req-nogpu.tmp
+  pip install -r .req-nogpu.tmp && rm -f .req-nogpu.tmp
+  pip install "onnxruntime-gpu>=1.19" && touch .gpu
+else
+  echo "[2/3] Installing requirements (CPU runtime; no PyTorch, no CUDA needed) ..."
+  pip install -r requirements.txt
+fi
 pip install --no-deps rapidocr
 
 echo "[3/3] Downloading the OCR model (needs internet this one time) ..."

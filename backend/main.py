@@ -30,7 +30,7 @@ from typing import Literal, Optional
 import cv2
 import numpy as np
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, UploadFile, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -39,6 +39,10 @@ import camera as camera_mod
 import config
 import database
 import detector as detector_mod
+import device
+import google_oauth
+import mailer
+import model_manager
 import ocr_engine
 import plate_locator
 import plates
@@ -63,7 +67,7 @@ FRONTEND_DIR = os.path.join(BASE_DIR, "frontend")
 COOKIE_NAME = "ugv_token"
 MAX_UPLOAD_MB = int(os.environ.get("UGV_MAX_UPLOAD_MB", "300"))
 VIDEO_EXTS = {".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v"}
-APP_VERSION = "2.0"
+APP_VERSION = "3.1"
 
 COLOR_OK = (129, 181, 67)       # BGR: registered vehicle - green
 COLOR_UNKNOWN = (77, 72, 229)   # red
@@ -200,8 +204,9 @@ class M(BaseModel):
 
 
 class LoginIn(M):
-    username: str = Field(min_length=1, max_length=64)
+    username: str = Field(min_length=1, max_length=120)     # a user name or the invited e-mail address
     password: str = Field(min_length=1, max_length=256)
+    remember_me: bool = False                                # 30-day session instead of 12 hours
 
 
 class ChangePasswordIn(M):
@@ -290,7 +295,43 @@ class UserIn(M):
     role: Literal["Admin", "Guard"]
 
 
+EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+'-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\.[A-Za-z]{2,24}$")
+
+
+def _clean_email(v: str) -> str:
+    v = (v or "").strip().lower()
+    if len(v) > 120 or not EMAIL_RE.match(v):
+        raise HTTPException(400, "Please enter a valid e-mail address")
+    return v
+
+
+class InviteIn(M):
+    name: str = Field(min_length=2, max_length=80)
+    email: str = Field(min_length=5, max_length=120)
+    role: Literal["Admin", "Guard"]
+
+
+class TokenIn(M):
+    token: str = Field(min_length=10, max_length=200)
+
+
+class ActivateIn(M):
+    token: str = Field(min_length=10, max_length=200)
+    password: str = Field(min_length=1, max_length=256)
+    confirm_email: str = Field(min_length=3, max_length=120)
+
+
+class ForgotIn(M):
+    email: str = Field(min_length=3, max_length=120)
+
+
+class ResetIn(M):
+    token: str = Field(min_length=10, max_length=200)
+    password: str = Field(min_length=1, max_length=256)
+
+
 class UserPatchIn(M):
+    email: Optional[str] = Field(default=None, max_length=120)
     enabled: Optional[bool] = None
     new_password: Optional[str] = Field(default=None, max_length=256)
     role: Optional[Literal["Admin", "Guard"]] = None
@@ -797,6 +838,7 @@ def maintenance_worker():
                     database.add_audit("system", f"Retention clean-up: {deleted} records and {nfiles} pictures removed",
                                        "retention", None, None, {"records_days": ev_days, "images_days": img_days})
             database.session_purge_expired()
+            database.invitation_purge_old()
             tz = s.get("timezone")
             today = timeutil.today_str(tz)
             if timeutil.now_hhmm(tz) >= (s.get("report_time") or "19:00") and not database.report_exists_for_date(today):
@@ -809,10 +851,10 @@ def maintenance_worker():
 # ===========================================================================
 # ROUTES
 # ===========================================================================
-def _set_cookie(request: Request, response: Response, token: str):
+def _set_cookie(request: Request, response: Response, token: str, max_age: int = auth.SESSION_TTL_SECONDS):
     secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto", "").lower() == "https"
     response.set_cookie(COOKIE_NAME, token, httponly=True, samesite="lax", secure=secure, path="/",
-                        max_age=auth.SESSION_TTL_SECONDS)
+                        max_age=max_age)
 
 
 def _me_payload(user_row_or_session, must_change=None):
@@ -843,6 +885,8 @@ def login(body: LoginIn, request: Request, response: Response):
     if wait:
         raise HTTPException(429, f"Too many wrong attempts. Try again in {wait // 60 + 1} minute(s).")
     user = database.get_user_by_username(body.username)
+    if not user and "@" in body.username:
+        user = database.get_user_by_email(body.username)         # signing in with the invited e-mail address
     if not user:
         auth.burn_time()
         auth.register_failure(body.username)
@@ -853,11 +897,14 @@ def login(body: LoginIn, request: Request, response: Response):
         raise HTTPException(401, "Wrong username or password")
     if not user["enabled"]:
         raise HTTPException(403, "This account is disabled. Please contact an administrator.")
+    if user.get("status") == "invited":                           # cannot happen with a real password; belt and braces
+        raise HTTPException(401, "Wrong username or password")
     auth.register_success(body.username)
     database.touch_login(user["id"])
     database.add_audit(user["username"], "Signed in")
-    token = auth.create_session(user)
-    _set_cookie(request, response, token)
+    ttl = auth.SESSION_REMEMBER_TTL_SECONDS if body.remember_me else auth.SESSION_TTL_SECONDS
+    token = auth.create_session(user, ttl)
+    _set_cookie(request, response, token, max_age=ttl)
     return _me_payload(user, must_change=bool(user["must_change_password"]))
 
 
@@ -898,6 +945,212 @@ def change_password(body: ChangePasswordIn, request: Request, user=Depends(get_c
     auth.destroy_user_sessions(user["user_id"], keep_token=_token(request))     # other browsers must sign in again
     database.add_audit(user["username"], "Changed their password", "user", user["user_id"])
     return {"ok": True}
+
+
+# ---------------- invitation, activation, forgot password, Google ----------------
+def _client_ip(request: Request) -> str:
+    return request.client.host if request.client else "?"
+
+
+def _base_url(request: Request) -> str:
+    return config.PUBLIC_URL or str(request.base_url).rstrip("/")
+
+
+def _issue_token(uid: int, purpose: str, email: str, role: str, by: str) -> str:
+    token = auth.new_token()
+    ttl = config.INVITE_HOURS * 3600 if purpose == "invite" else config.RESET_MINUTES * 60
+    database.invitation_create(uid, purpose, auth.hash_token(token), email, role, database.now_ms() + ttl * 1000, by)
+    return token
+
+
+def _send_invitation(request: Request, uid: int, name: str, email: str, role: str, by: str) -> dict:
+    token = _issue_token(uid, "invite", email, role, by)
+    link = f"{_base_url(request)}/#/activate/{token}"
+    subject, text, html_body = mailer.invite_message(name, role, link, config.INVITE_HOURS, by)
+    ok, reason = mailer.send(email, subject, text, html_body)
+    out = {"email_sent": ok, "email_error": reason}
+    if not ok:
+        out["activation_link"] = link          # the administrator can hand it over by other means
+        log.warning("Invitation e-mail to %s not sent (%s)", email, reason)
+    return out
+
+
+@app.get("/api/auth/providers")
+def auth_providers():
+    """What the sign-in page may offer. Reveals no secrets."""
+    return {"google": google_oauth.configured(), "email": mailer.is_configured()}
+
+
+@app.post("/api/users/invite")
+def api_invite_user(body: InviteIn, request: Request, user=Depends(require_admin)):
+    email = _clean_email(body.email)
+    if database.get_user_by_email(email):
+        raise HTTPException(400, "A user with this e-mail address already exists")
+    uname = database.unique_username(email.split("@")[0])
+    uid = database.create_invited_user(uname, email, body.name, body.role, user["username"])
+    database.add_audit(user["username"], f"Invited {email} as {body.role}", "user", uid, None, {"role": body.role, "email": email})
+    res = _send_invitation(request, uid, body.name, email, body.role, user["username"])
+    return {"ok": True, "id": uid, "username": uname, **res}
+
+
+@app.post("/api/users/{uid}/resend-invite")
+def api_resend_invite(uid: int, request: Request, user=Depends(require_admin)):
+    target = database.get_user_by_id(uid)
+    if not target:
+        raise HTTPException(404, "User not found")
+    if target.get("status") != "invited":
+        raise HTTPException(400, "This person has already activated the account")
+    res = _send_invitation(request, uid, target.get("full_name") or target["username"], target["email"], target["role"], user["username"])
+    database.add_audit(user["username"], f"Re-sent invitation to {target['email']}", "user", uid)
+    return {"ok": True, **res}
+
+
+@app.post("/api/auth/invite/verify")
+def api_invite_verify(body: TokenIn, request: Request):
+    if auth.rate_limited("inv:" + _client_ip(request), 30, 600):
+        raise HTTPException(429, "Too many attempts. Please wait a few minutes.")
+    inv = _valid_token(body.token, "invite")
+    return {"valid": True, "email": inv["email"], "name": inv["full_name"] or inv["username"], "role": inv["role"],
+            "expires_at": inv["expires_at"]}
+
+
+def _valid_token(token: str, purpose: str) -> dict:
+    """One generic message for every failure (unknown, expired, used, revoked) so nothing is revealed."""
+    bad = HTTPException(400, "This link is not valid any more. Ask your administrator for a new invitation." if purpose == "invite"
+                        else "This reset link is not valid any more. Request a new one from the sign-in page.")
+    inv = database.invitation_get(auth.hash_token(token))
+    if (not inv or inv["purpose"] != purpose or inv["used_at"] or inv["revoked_at"] or inv["expires_at"] < database.now_ms()
+            or not inv["enabled"]):
+        raise bad
+    if purpose == "invite" and inv["status"] != "invited":
+        raise bad
+    if purpose == "reset" and inv["status"] != "active":
+        raise bad
+    return inv
+
+
+@app.post("/api/auth/invite/activate")
+def api_invite_activate(body: ActivateIn, request: Request, response: Response):
+    if auth.rate_limited("act:" + _client_ip(request), 20, 600):
+        raise HTTPException(429, "Too many attempts. Please wait a few minutes.")
+    inv = _valid_token(body.token, "invite")
+    if body.confirm_email.strip().lower() != inv["email"].lower():
+        raise HTTPException(400, "The e-mail address does not match the one that was invited")
+    problem = auth.password_problem(body.password, inv["username"])
+    if problem:
+        raise HTTPException(400, problem)
+    if body.password.lower() == inv["email"].lower():
+        raise HTTPException(400, "Password must not be your e-mail address")
+    if not database.invitation_consume(inv["id"]):                  # lost a race / reused link
+        raise HTTPException(400, "This link is not valid any more. Ask your administrator for a new invitation.")
+    database.activate_user(inv["user_id"], auth.hash_password(body.password))
+    database.add_audit(inv["username"], "Activated the account from an invitation", "user", inv["user_id"])
+    urow = database.get_user_by_id(inv["user_id"])
+    database.touch_login(urow["id"])
+    _set_cookie(request, response, auth.create_session(urow))
+    return _me_payload(urow, must_change=False)
+
+
+@app.post("/api/auth/forgot")
+def api_forgot(body: ForgotIn, request: Request):
+    """Always answers the same, whether or not the address belongs to somebody (no account enumeration)."""
+    generic = {"ok": True, "message": "If this e-mail belongs to an active account, a reset link has been sent."}
+    em = (body.email or "").strip().lower()
+    if auth.rate_limited("fgi:" + _client_ip(request), 10, 900) or auth.rate_limited("fge:" + em, 3, 3600):
+        return generic
+    u = database.get_user_by_email(em) if EMAIL_RE.match(em) else None
+    if u and u["enabled"] and u.get("status") == "active":
+        token = _issue_token(u["id"], "reset", u["email"], u["role"], "self-service")
+        link = f"{_base_url(request)}/#/reset/{token}"
+        subject, text, html_body = mailer.reset_message(u.get("full_name") or u["username"], link, config.RESET_MINUTES)
+        ok, reason = mailer.send(u["email"], subject, text, html_body)
+        database.add_audit(u["username"], "Password reset link requested" + ("" if ok else f" (e-mail not sent: {reason})"), "user", u["id"])
+    return generic
+
+
+@app.post("/api/auth/reset/verify")
+def api_reset_verify(body: TokenIn, request: Request):
+    if auth.rate_limited("rv:" + _client_ip(request), 30, 600):
+        raise HTTPException(429, "Too many attempts. Please wait a few minutes.")
+    inv = _valid_token(body.token, "reset")
+    return {"valid": True, "email": inv["email"]}
+
+
+@app.post("/api/auth/reset")
+def api_reset(body: ResetIn, request: Request, response: Response):
+    if auth.rate_limited("rs:" + _client_ip(request), 20, 600):
+        raise HTTPException(429, "Too many attempts. Please wait a few minutes.")
+    inv = _valid_token(body.token, "reset")
+    problem = auth.password_problem(body.password, inv["username"])
+    if problem:
+        raise HTTPException(400, problem)
+    if not database.invitation_consume(inv["id"]):
+        raise HTTPException(400, "This reset link is not valid any more. Request a new one from the sign-in page.")
+    database.set_user_password(inv["user_id"], auth.hash_password(body.password), must_change=False)
+    auth.destroy_user_sessions(inv["user_id"])
+    auth.reset_lock(inv["username"])
+    database.add_audit(inv["username"], "Chose a new password from a reset link", "user", inv["user_id"])
+    urow = database.get_user_by_id(inv["user_id"])
+    database.touch_login(urow["id"])
+    _set_cookie(request, response, auth.create_session(urow))
+    return _me_payload(urow, must_change=False)
+
+
+OAUTH_COOKIE = "ugv_oauth"
+
+
+def _google_fail(code: str, email: str = "", why: str = ""):
+    database.add_audit("google", f"Google sign-in refused ({why or code})", "auth", None, None, {"email": email} if email else None)
+    r = RedirectResponse(f"/#/login/{code}", status_code=302)
+    r.delete_cookie(OAUTH_COOKIE, path="/")
+    return r
+
+
+@app.get("/api/auth/google/start")
+def google_start(request: Request):
+    try:
+        url, state = google_oauth.start(_base_url(request))
+    except google_oauth.GoogleAuthError:
+        return RedirectResponse("/#/login/google_off", status_code=302)
+    r = RedirectResponse(url, status_code=302)
+    secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto", "").lower() == "https"
+    r.set_cookie(OAUTH_COOKIE, state, max_age=google_oauth.STATE_TTL, httponly=True, samesite="lax", secure=secure, path="/")
+    return r
+
+
+@app.get("/api/auth/google/callback")
+def google_callback(request: Request, code: str = "", state: str = "", error: str = ""):
+    if error:
+        return _google_fail("google_cancelled", why=f"Google returned: {error[:40]}")
+    cookie = request.cookies.get(OAUTH_COOKIE, "")
+    info = google_oauth.take_state(state)
+    if not info or not cookie or not secrets.compare_digest(cookie, state) or not code:
+        return _google_fail("google_state", why="state check failed")
+    try:
+        ident = google_oauth.identity_from_code(code, info, _base_url(request))
+    except google_oauth.GoogleAuthError as e:
+        return _google_fail("google_unverified" if e.code == "unverified" else "google_failed", why=f"{e.code}: {e}")
+    email = ident["email"]
+    user = database.get_user_by_email(email)
+    if not user:
+        return _google_fail("google_not_invited", email, "e-mail was never invited")
+    if not user["enabled"]:
+        return _google_fail("google_disabled", email, "account disabled")
+    if user.get("status") != "active":
+        return _google_fail("google_activate_first", email, "invitation not yet activated")
+    if user.get("google_sub") and user["google_sub"] != ident["sub"]:
+        return _google_fail("google_mismatch", email, "Google account id differs from the linked one")
+    if not user.get("google_sub"):
+        if database.get_user_by_google_sub(ident["sub"]):                         # one Google identity <-> one account
+            return _google_fail("google_mismatch", email, "Google account already linked to another user")
+        database.set_user_google_sub(user["id"], ident["sub"])
+        database.add_audit(user["username"], "Linked their Google account", "user", user["id"])
+    database.touch_login(user["id"])
+    database.add_audit(user["username"], "Signed in with Google", "user", user["id"])
+    redirect = RedirectResponse("/#/", status_code=302)
+    _set_cookie(request, redirect, auth.create_session(user))                      # role comes from OUR database only
+    redirect.delete_cookie(OAUTH_COOKIE, path="/")
+    return redirect
 
 
 # ---------------- owners (faculty) ----------------
@@ -1298,6 +1551,20 @@ def api_dashboard(user=Depends(get_current_user)):
     }
 
 
+@app.get("/api/ai/status")
+def api_ai_status(user=Depends(require_admin)):
+    """Which hardware the AI really runs on (read back from ONNX Runtime), model timings, and whether every model loaded."""
+    d = detector_obj
+    return {**device.summary(), "ready": d.ready, "plate_ready": d.plate_ready, "ocr_ready": d.ocr_ready,
+            "loading_error": d.loading_error, "skipped": os.environ.get("UGV_SKIP_AI") == "1"}
+
+
+@app.get("/api/models/status")
+def api_models_status(deep: bool = False, user=Depends(require_admin)):
+    """Required / optional / missing / reusable AI models with the exact action to take (deep=true also hashes and test-loads each file)."""
+    return model_manager.status(deep=deep)
+
+
 @app.get("/api/camera/status")
 def api_camera_status(user=Depends(get_current_user)):
     return {"status": camera_obj.status, "detail": camera_obj.detail, "source": camera_obj.source,
@@ -1570,6 +1837,17 @@ def api_patch_user(uid: int, body: UserPatchIn, user=Depends(require_admin)):
     if not target:
         raise HTTPException(404, "User not found")
     is_self = uid == user["user_id"]
+    if body.email is not None:
+        new_email = _clean_email(body.email)
+        if new_email != (target.get("email") or "").lower():
+            if target.get("status") == "invited":
+                raise HTTPException(400, "This invitation has not been used yet: cancel it and invite the new address instead")
+            other = database.get_user_by_email(new_email)
+            if other and other["id"] != uid:
+                raise HTTPException(400, "Another user already has this e-mail address")
+            database.set_user_email(uid, new_email)
+            database.add_audit(user["username"], f"Changed the e-mail of {target['username']}", "user", uid,
+                               {"email": target.get("email")}, {"email": new_email})
     if body.enabled is not None and body.enabled != bool(target["enabled"]):
         if is_self and not body.enabled:
             raise HTTPException(400, "You cannot disable your own account")
@@ -1587,6 +1865,8 @@ def api_patch_user(uid: int, body: UserPatchIn, user=Depends(require_admin)):
         database.add_audit(user["username"], f"Changed role of {target['username']} to {body.role}", "user", uid,
                            {"role": target["role"]}, {"role": body.role})
     if body.new_password is not None:
+        if target.get("status") == "invited":
+            raise HTTPException(400, "This person has not activated the account yet: re-send the invitation instead")
         problem = auth.password_problem(body.new_password, target["username"])
         if problem:
             raise HTTPException(400, problem)

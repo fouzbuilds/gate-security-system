@@ -2,7 +2,11 @@
 import { api, get, post, ApiError } from "./api.js";
 import { initFx, getMode, setMode } from "./fx.js";
 import { initSfx, sfx } from "./sfx.js";
-import { $, $$, h, icon, dropLogo, clear, toast, setTimezone, segmented, toggle, field, confirmBox, setBusy, closeAllLayers, initials, animateNumber, skeletons } from "./ui.js";
+import { playIntro } from "./intro.js";
+import { renderLanding } from "./landing.js";
+import { logoTile } from "./brand.js";
+import { showLogin, showForgot, showActivate, showReset, showForcedPassword, googleMessage } from "./auth.js";
+import { $, $$, h, icon, clear, toast, setTimezone, segmented, toggle, field, confirmBox, setBusy, closeAllLayers, initials, animateNumber, skeletons } from "./ui.js";
 
 const app = $("#app");
 export const bus = new EventTarget();
@@ -14,7 +18,7 @@ function applyTheme(t) {
   localStorage.setItem("ugv_theme", t);
   const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = t === "dark" ? "#08101d" : "#f4f8fc";
 }
-applyTheme(localStorage.getItem("ugv_theme") || "light");
+applyTheme(localStorage.getItem("ugv_theme") || "dark");   // fresh install: dark
 
 // ---------- navigation (what each role sees: SRS 3.2 / 3.4) ----------
 const NAV = [
@@ -39,70 +43,41 @@ const VIEWS = {
 const defaultRoute = () => (S.me && S.me.role === "Admin" ? "home" : "live");
 const allowed = (r) => NAV.some((n) => n.r === r && n.roles.includes(S.me.role));
 
-// ---------- sign-in screens ----------
-function loginScreen(message = "", kind = "info") {
-  stopApp(); clear(app);
-  const user = h("input", { class: "input", name: "username", autocomplete: "username", placeholder: "Username", required: true, autocapitalize: "none", spellcheck: "false" });
-  const pass = h("input", { class: "input", name: "password", type: "password", autocomplete: "current-password", placeholder: "Password", required: true });
-  const eye = h("button", { type: "button", class: "btn btn-ghost icon-btn btn-sm", "aria-label": "Show password", "data-sfx": "soft" }, icon("eye"));
-  eye.addEventListener("click", () => { const show = pass.type === "password"; pass.type = show ? "text" : "password"; clear(eye).append(icon(show ? "eye-off" : "eye")); });
-  const err = h("div", { class: "err-text", role: "alert" }, message);
-  if (kind === "info" && message) err.style.color = "var(--ink-2)";
-  const btn = h("button", { class: "btn btn-primary btn-lg btn-block", type: "submit" }, "Sign in");
-  const form = h("form", { class: "col gap-l", autocomplete: "on" },
-    field("Username", h("div", { class: "input-icon" }, icon("user"), user)),
-    field("Password", h("div", { class: "input-icon" }, icon("lock"), h("div", { class: "input-wrap" }, pass, eye))),
-    err, btn);
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault(); err.textContent = ""; err.style.color = "";
-    setBusy(btn, true);
-    try { const me = await post("/api/auth/login", { username: user.value.trim(), password: pass.value }); sfx.play("login"); await afterLogin(me); }
-    catch (ex) { err.textContent = ex.message; pass.classList.add("bad"); setTimeout(() => pass.classList.remove("bad"), 450); pass.select(); }
-    finally { setBusy(btn, false); }
-  });
-  app.append(h("div", { class: "login" }, h("div", { class: "login-card glass" },
-    h("div", { class: "login-brand" }, dropLogo("login-drop"), h("h1", {}, "University Gate"), h("p", { class: "muted" }, "Number Plate Recognition · Security Gate")),
-    form, h("p", { class: "login-foot tiny faint" }, "Guards and administrators only. Every action is recorded."))));
-  setTimeout(() => user.focus(), 100);
-}
+// ---------- before sign-in: intro -> landing -> sign-in / activation / reset ----------
+let flash = null, introShown = false, preAuthOn = false;
+const pre = () => location.hash.replace(/^#\/?/, "").split("/");           // ["login","google_not_invited"], ["activate","<token>"], ...
 
-function passwordScreen(me) {
-  stopApp(); clear(app);
-  const cur = h("input", { class: "input", type: "password", autocomplete: "current-password", required: true });
-  const n1 = h("input", { class: "input", type: "password", autocomplete: "new-password", required: true });
-  const n2 = h("input", { class: "input", type: "password", autocomplete: "new-password", required: true });
-  const rules = [["At least 8 characters", (p) => p.length >= 8], ["A letter and a digit", (p) => /[A-Za-z]/.test(p) && /\d/.test(p)], ["Different from the current password", (p) => p && p !== cur.value], ["Both new passwords match", (p) => p && p === n2.value]];
-  const lis = rules.map(([t]) => h("li", {}, t));
-  const upd = () => rules.forEach(([, f], i) => lis[i].classList.toggle("ok", !!f(n1.value)));
-  [cur, n1, n2].forEach((i) => i.addEventListener("input", upd));
-  const err = h("div", { class: "err-text", role: "alert" });
-  const btn = h("button", { class: "btn btn-primary btn-lg btn-block", type: "submit" }, "Save new password");
-  const form = h("form", { class: "col gap-l" }, field("Current password", cur), field("New password", n1), field("Repeat the new password", n2), h("ul", { class: "rules" }, lis), err, btn);
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault(); err.textContent = "";
-    if (n1.value !== n2.value) { err.textContent = "The two new passwords are not the same"; return; }
-    setBusy(btn, true);
-    try { await post("/api/auth/change-password", { current_password: cur.value, new_password: n1.value }); toast("Password changed", "ok"); await afterLogin(await get("/api/auth/me")); }
-    catch (ex) { err.textContent = ex.message; } finally { setBusy(btn, false); }
-  });
-  const out = h("button", { class: "btn btn-ghost btn-sm", type: "button" }, "Sign out"); out.addEventListener("click", () => signOut());
-  app.append(h("div", { class: "login" }, h("div", { class: "login-card glass" },
-    h("div", { class: "login-brand" }, dropLogo("login-drop"), h("h1", {}, "Choose a new password"), h("p", { class: "muted" }, `Hello ${me.username}. For safety, set your own password before you continue.`)),
-    form, h("div", { class: "login-foot" }, out))));
-  setTimeout(() => cur.focus(), 100);
+async function preAuth() {
+  if (S.me) return;
+  const [page, arg] = pre();
+  const done = async (me) => { history.replaceState(null, "", location.pathname); await afterLogin(me); };
+  stopApp();
+  if (page === "activate" && arg) return showActivate(app, arg, done);
+  if (page === "reset" && arg) return showReset(app, arg, done);
+  if (page === "forgot") return showForgot(app);
+  if (page === "login") {
+    const g = googleMessage(arg), f = flash; flash = null;
+    return showLogin(app, { onSignedIn: async (me) => { sfx.play("login"); await afterLogin(me); }, message: g || (f && f.message) || "", kind: g ? "error" : (f && f.kind) || "error" });
+  }
+  clear(app);
+  if (!introShown && !sessionStorage.getItem("ugv_intro")) { introShown = true; sessionStorage.setItem("ugv_intro", "1"); await playIntro(document.body); if (S.me) return; }
+  renderLanding(app, { onSignIn: () => { location.hash = "#/login"; } });
 }
 
 async function afterLogin(me) {
   S.me = me; setTimezone(me.timezone);
-  if (me.must_change_password) return passwordScreen(me);
+  if (me.must_change_password) return showForcedPassword(app, me, { onDone: afterLogin, onSignOut: () => signOut() });
+  history.replaceState(null, "", location.pathname + "#/" + defaultRoute());
   startApp();
 }
 export async function signOut(message = "") {
   try { await post("/api/auth/logout"); } catch { /* already signed out */ }
-  S.me = null; loginScreen(message);
+  S.me = null; flash = message ? { message, kind: "ok" } : null; stopApp();
+  if (location.hash === "#/login") preAuth(); else location.hash = "#/login";
 }
-window.addEventListener("ugv:unauth", () => { if (S.me) { S.me = null; toast("Your session ended. Please sign in again.", "warn"); loginScreen("Your session ended. Please sign in again."); } });
-window.addEventListener("ugv:mustchange", () => { if (S.me) { S.me.must_change_password = true; passwordScreen(S.me); } });
+addEventListener("hashchange", () => { if (!S.me) preAuth(); });
+window.addEventListener("ugv:unauth", () => { if (S.me) { S.me = null; toast("Your session ended. Please sign in again.", "warn"); flash = { message: "Your session ended. Please sign in again.", kind: "error" }; stopApp(); if (location.hash === "#/login") preAuth(); else location.hash = "#/login"; } });
+window.addEventListener("ugv:mustchange", () => { if (S.me) { S.me.must_change_password = true; showForcedPassword(app, S.me, { onDone: afterLogin, onSignOut: () => signOut() }); } });
 
 // ---------- app shell ----------
 let shell = null, currentView = null, timers = [], ws = null, wsTimer = 0, wsDelay = 1000, idleTimer = 0, lastAct = Date.now(), idleWarned = false;
@@ -127,7 +102,7 @@ function startApp() {
   const signout = h("button", { class: "btn btn-sm btn-block", "aria-label": "Sign out" }, icon("logout", "sm"), h("span", {}, "Sign out"));
   signout.addEventListener("click", () => signOut());
   const nav = h("nav", { class: "nav glass", "aria-label": "Main" },
-    h("div", { class: "brand" }, dropLogo(), h("div", {}, h("b", {}, "University Gate"), h("small", {}, "Number Plate Recognition"))),
+    h("div", { class: "brand" }, logoTile(44), h("div", {}, h("b", {}, "NPRS"), h("small", {}, "University of Layyah"))),
     list,
     h("div", { class: "nav-foot" }, h("div", { class: "me" }, h("div", { class: "avatar" }, initials(me.username)), h("div", {}, h("b", {}, me.username), h("small", {}, me.role === "Admin" ? "Administrator" : "Security guard"))), signout));
 
@@ -197,7 +172,7 @@ function placeIndicator(anim) {
 const ctxFor = (root, destroyers) => ({
   root, me: S.me, S, bus,
   isAdmin: S.me.role === "Admin",
-  setHeader(t, s = "") { shell.title.textContent = t; shell.sub.textContent = s; document.title = `${t} · University Gate`; },
+  setHeader(t, s = "") { shell.title.textContent = t; shell.sub.textContent = s; document.title = `${t} · NPRS`; },
   on(target, type, fn, opts) { target.addEventListener(type, fn, opts); destroyers.push(() => target.removeEventListener(type, fn, opts)); },
   every(ms, fn) { const t = setInterval(fn, ms); destroyers.push(() => clearInterval(t)); },
   later(fn) { destroyers.push(fn); },
@@ -216,7 +191,7 @@ async function route() {
   if (currentView && currentView.destroy) { try { currentView.destroy(); } catch { /* ignore */ } }
   currentView = null; closeAllLayers();
   const item = NAV.find((n) => n.r === name);
-  shell.title.textContent = item.title; shell.sub.textContent = ""; document.title = `${item.title} · University Gate`;
+  shell.title.textContent = item.title; shell.sub.textContent = ""; document.title = `${item.title} · NPRS`;
   const root = h("div", { class: "view" }, h("div", { class: "stack" }, skeletons(3, 90)));
   clear(shell.content).append(root);
   const destroyers = [];
@@ -285,8 +260,9 @@ export function refreshDash() {
   initFx(); initSfx();
   try {
     const me = await get("/api/auth/session");
-    if (me.signed_in) await afterLogin(me); else loginScreen();
+    // an invitation / reset link always wins, even if somebody else is signed in on this browser
+    if (me.signed_in && !(["activate", "reset"].includes(pre()[0]) && pre()[1])) await afterLogin(me); else await preAuth();
   } catch (e) {
-    loginScreen();
+    await preAuth();
   }
 })();

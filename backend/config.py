@@ -90,6 +90,33 @@ OCR_CONFIDENCE_THRESHOLD = _num(["OCR_CONFIDENCE_THRESHOLD", "UGV_OCR_MIN_CONF"]
 VEHICLE_CLASSES = [c.strip().lower() for c in _get(["VEHICLE_CLASSES"], "car,motorcycle,bus,truck").split(",") if c.strip()]
 
 
+# ---- GPU / device (see docs/GPU.md) -------------------------------------------------
+# auto = use a GPU execution provider if ONNX Runtime offers one AND the model really loads on it, else CPU.
+# cpu = never use a GPU.   cuda | tensorrt | directml | rocm | coreml | openvino = require that provider (falls back to CPU if it fails).
+DEVICE = _get(["UGV_DEVICE"], "auto").strip().lower()
+if DEVICE not in ("auto", "cpu", "cuda", "tensorrt", "directml", "rocm", "coreml", "openvino"):
+    DEVICE = "auto"
+GPU_DEVICE_ID = _num(["UGV_GPU_ID"], 0, int, lo=0, hi=16)
+# Fetch a missing REQUIRED model from its trusted source on start-up (optional models are never downloaded automatically).
+AUTO_DOWNLOAD_MODELS = _get(["UGV_AUTO_DOWNLOAD_MODELS"], "1").strip().lower() not in ("0", "false", "no", "off")
+LOG_PERF = _get(["UGV_LOG_PERF"], "1").strip().lower() not in ("0", "false", "no", "off")
+
+# ---- accounts, invitations, e-mail, Google sign-in (see docs/GOOGLE_OAUTH.md) ---------
+# Public address users open in the browser, e.g. https://gate.ul.edu.pk  (used in invitation links and as the Google redirect base).
+PUBLIC_URL = _get(["UGV_PUBLIC_URL"], "").strip().rstrip("/")
+INVITE_HOURS = _num(["UGV_INVITE_HOURS"], 72, int, lo=1, hi=24 * 30)          # how long an invitation link works
+RESET_MINUTES = _num(["UGV_RESET_MINUTES"], 60, int, lo=5, hi=24 * 60)        # how long a password-reset link works
+GOOGLE_CLIENT_ID = _get(["GOOGLE_CLIENT_ID"], "").strip()
+GOOGLE_CLIENT_SECRET = _get(["GOOGLE_CLIENT_SECRET"], "").strip()
+GOOGLE_REDIRECT_URI = _get(["GOOGLE_REDIRECT_URI"], "").strip()               # optional; default <PUBLIC_URL>/api/auth/google/callback
+# SMTP for invitation / reset e-mails. The Settings page (reports) is used first; these are the fallback.
+SMTP_HOST = _get(["UGV_SMTP_HOST"], "")
+SMTP_PORT = _num(["UGV_SMTP_PORT"], 587, int, lo=1, hi=65535)
+SMTP_USER = _get(["UGV_SMTP_USER"], "")
+SMTP_PASS = _get(["UGV_SMTP_PASS"], "")
+SMTP_FROM = _get(["UGV_SMTP_FROM"], "")
+
+
 def model_path(name_or_path: str) -> str:
     """Bare file name -> models/<name>; anything with a folder part is used as given."""
     if os.path.isabs(name_or_path) or os.path.dirname(name_or_path):

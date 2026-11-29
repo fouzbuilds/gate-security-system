@@ -109,6 +109,23 @@ export default async function mount(ctx) {
     await withBusy(dRemove, async () => { try { const r = await post("/api/demo/remove"); toast(`Removed ${r.faculty} owners, ${r.vehicles} vehicles and ${r.events} test events`, "ok"); demo = await get("/api/demo"); drawDemo(); ctx.refreshDash(); } catch (e) { toast(e.message, "bad"); } });
   });
   drawDemo();
+  // ---- AI engine: the hardware the models REALLY run on (read back from ONNX Runtime) and the state of every model ----
+  const aiBody = h("div", { class: "col small" }, h("span", { class: "muted" }, "Checking…"));
+  root.append(card("AI engine", "Which hardware runs the detection, and which models are installed.", aiBody));
+  (async () => {
+    try {
+      const [a, m] = await Promise.all([get("/api/ai/status"), get("/api/models/status")]);
+      clear(aiBody);
+      const names = { vehicle: "Vehicle detector", plate: "Plate detector", ocr: "Plate reader (OCR)" };
+      const rows = Object.entries(a.models || {}).map(([k, v]) => h("div", { class: "row wrap", style: { gap: "8px" } }, h("b", {}, names[k] || k), h("span", { class: "chip " + (v.gpu ? "ok" : "info") }, v.gpu ? "GPU" : "CPU"),
+        h("span", { class: "muted" }, `${v.provider.replace("ExecutionProvider", "")} · ${v.avg_ms ? v.avg_ms + " ms avg" : "no frames yet"}`), v.fallback ? h("div", { class: "tiny", style: { color: "var(--warn, #c96f0a)", width: "100%" } }, v.fallback) : null));
+      aiBody.append(h("div", {}, h("b", {}, a.skipped ? "AI is switched off (UGV_SKIP_AI)" : a.gpu_active ? "GPU acceleration is active" : "Running on the CPU"), h("div", { class: "tiny muted" }, `Setting: ${a.requested} · providers found: ${a.available_providers.join(", ") || "none"}`),
+        !a.gpu_active && !a.gpu_available && a.requested !== "cpu" ? h("div", { class: "tiny muted" }, "No GPU provider is installed. See docs/GPU.md to enable one; the CPU path works without it.") : null),
+        ...rows, a.loading_error ? h("div", { class: "tiny", style: { color: "var(--bad, #c0392b)" } }, a.loading_error) : null,
+        h("div", { class: "tiny muted", style: { marginTop: "6px" } }, m.all_required_ready ? "All required model files are present." : "A required model file is missing: run python download_models.py, or see docs/MODELS.md."),
+        ...m.models.filter((x) => !x.required).map((x) => h("div", { class: "tiny muted" }, `Optional · ${x.file}: ${x.state}`)));
+    } catch (e) { clear(aiBody).append(h("span", { class: "muted" }, "Not available: " + e.message)); }
+  })();
   root.append(card("Demo data", "About 12 fictional owners and 14 vehicles to try the system. Remove them before live use.", dstat, h("div", { class: "row wrap" }, dLoad, dRemove),
     h("p", { class: "hint" }, "The demo includes the plate SAU-5341 so the sample test video shows a matched vehicle.")));
 }

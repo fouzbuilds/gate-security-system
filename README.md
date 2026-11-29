@@ -5,32 +5,33 @@ plate, reads it, checks it against the approved faculty/staff vehicles and recor
 pictures. Guards see the result at once (matched / unknown / unreadable) and make the decision; administrators manage
 records, users, reports and settings. It follows the *NPRS SRS v1.2* (see `docs/SRS_TRACEABILITY.md`).
 
-* **CPU only** — no GPU, no CUDA, no PyTorch. ONNX Runtime on an ordinary processor.
+* **Runs on any computer; uses a GPU when one is available** — ONNX Runtime on the CPU by default, with optional GPU acceleration
+  (NVIDIA CUDA or any Windows DirectX-12 GPU) and an automatic, reported fallback to the CPU. No PyTorch. See `docs/GPU.md`.
 * **Offline after the first run** — fonts, icons, sounds and effects are bundled; only the OCR model is downloaded once.
 * **Safe by design** — the system never opens a gate and never approves a vehicle by itself.
-* **White “liquid” interface** with water-like cursor effects and a different click sound for each kind of click
-  (can be turned down or off for slow computers, light or dark theme).
+* **University of Layyah identity** — original logo, intro animation, landing page and sign-in page designed from the NPRS UI/UX deck;
+  the working screens keep the liquid interface (cursor effects, click sounds, light/dark) in the university colours.
+* **Accounts by invitation** — administrators invite people by e-mail; each person activates and chooses a password; optional
+  “Continue with Google” for invited people only (`docs/GOOGLE_OAUTH.md`).
 
 ---
 
-## 1. Quick start on Linux with VS Code (CPU only)
+## 1. Quick start on Linux with VS Code
 
 ```bash
 sudo apt install python3 python3-venv python3-pip        # only if missing
-git clone https://github.com/itxAhmar/gate-security-system.git
-cd gate-security-system
+unzip university-gate-software-cpu-pipeline.zip && cd ugv
 code .                                                    # open the folder in VS Code
 ```
-
-> Models are not in the repo. Run `./setup.sh` once (or
-> `python3 download_models.py`) to download them, see `models/README.md`.
 In the VS Code terminal:
 ```bash
-./setup.sh        # once: creates .venv, installs the small CPU-only packages, downloads the OCR model (internet needed)
+./setup.sh        # once: creates .venv, installs the packages, downloads the missing required AI models (internet needed)
+                  # NVIDIA GPU? use  ./setup.sh --gpu   (see docs/GPU.md)
 ./run.sh          # starts the server
 ```
 Open **http://localhost:8000**. First sign-in: **admin / admin123** — you must choose your own password immediately.
 In VS Code you can also press **F5** (“University Gate (CPU)”) or use *Terminal → Run Task*.
+First start: the university logo intro plays (press any key to skip), then the landing page; **Sign in** opens the login page.
 
 Windows: double-click `run.bat`. Manual install on any OS:
 ```bash
@@ -45,6 +46,22 @@ pip install -r requirements.txt && pip install --no-deps rapidocr && python back
 
 A cloud notebook cannot reach a camera inside the campus network, which is why the test video exists. The notebook uses
 the CPU only (no GPU needed). Everything is explained inside the notebook.
+
+## 2b. Accounts, invitations and Google sign-in
+1. Sign in as the first administrator (`admin` / `admin123`, then choose your own password). Put the real address in `ugv.env`: `UGV_PUBLIC_URL=http://localhost:8000` (or your domain).
+2. **Users → Invite user**: enter the person's name, e-mail and role (Security guard or Administrator). They receive a University of Layyah e-mail with a
+   single-use link (valid 72 hours by default). Without SMTP configured the link is shown to you so you can hand it over yourself.
+   SMTP = **Settings → Daily e-mail report** or `UGV_SMTP_*` in `ugv.env`.
+3. The person opens the link, confirms their e-mail address and chooses a password; the account becomes active and they are signed in. The link works once; resending an invitation cancels the older link.
+4. Sign-in works with **user name or e-mail + password**, or **Continue with Google** (shown only when `GOOGLE_CLIENT_ID/SECRET` are set; setup in `docs/GOOGLE_OAUTH.md`).
+   Google can only sign in people who were invited and activated, with the same e-mail, and never creates accounts or changes roles.
+5. **Forgot password?** on the sign-in page e-mails a one-hour reset link (same answer whether or not the address exists). Administrators can still reset a password by hand (the person must then choose a new one).
+6. Existing accounts keep working. To let an existing user use Google or reset links, set their e-mail with **Users → E-mail**. The old “create with temporary password” way is still available for people without e-mail.
+
+## 2c. GPU, models and training
+* **GPU**: `UGV_DEVICE=auto` (default) uses a GPU only if ONNX Runtime can start one, otherwise the CPU. **Settings → AI engine** shows the provider each model really runs on. `docs/GPU.md`.
+* **Models**: three are required (vehicle, plate, OCR); optional ones are never downloaded automatically. Existing compatible files are reused, downloads are hash-verified. `python tools/models.py status`, `docs/MODELS.md`.
+* **Training** your own plate model on Kaggle (dataset layout, training script, ONNX export, verify and install): `docs/TRAINING.md`. Training is not part of the running application.
 
 ## 3. Who can do what
 | | Security guard | Administrator |
@@ -103,6 +120,12 @@ Environment variables (or a `ugv.env` file next to `run.sh` — copy `ugv.env.ex
 | `UGV_DATA_DIR` | `./data` | database, pictures, photos |
 | `UGV_MAX_UPLOAD_MB` | 300 | largest test video upload |
 | `UGV_OCR_MODEL_PATH` | – | use an OCR `.onnx` file you copied by hand (fully offline PCs) |
+| `UGV_DEVICE`, `UGV_GPU_ID` | auto, 0 | `auto` / `cpu` / `cuda` / `directml` / … (see `docs/GPU.md`) |
+| `UGV_AUTO_DOWNLOAD_MODELS` | 1 | download missing **required** models on start-up (verified) |
+| `UGV_PUBLIC_URL` | – | address users open; used in invitation links and Google redirect |
+| `UGV_INVITE_HOURS`, `UGV_RESET_MINUTES` | 72, 60 | how long invitation / reset links work |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` | – | Google sign-in (`docs/GOOGLE_OAUTH.md`); keep secrets only in `ugv.env` |
+| `UGV_SMTP_HOST/PORT/USER/PASS/FROM` | – | e-mail for invitations and resets (Settings page values win) |
 
 Everything else (camera link, gate line, direction, duplicate window, retention, e-mail, permissions) is in **Settings**.
 
@@ -115,7 +138,7 @@ Everything else (camera link, gate line, direction, duplicate window, retention,
 ## 8. Tests
 ```bash
 .venv/bin/pip install pytest httpx psutil
-.venv/bin/python -m pytest tests -q                       # 90 automatic checks of the API, rules and security
+.venv/bin/python -m pytest tests -q                       # automatic checks of the API, rules, invitations, Google flow, security, device and model management
 .venv/bin/python test_ocr.py [car_photo.jpg]              # AI self-test (vehicle → plate → OCR with timings)
 .venv/bin/python tests/run_pipeline_check.py samples/gate_test.mp4   # real models end to end
 ```
@@ -126,6 +149,10 @@ hostile text (no script injection), sounds, cursor effects, dark theme and phone
 | Problem | Fix |
 |---|---|
 | Log says `OCR model could NOT be loaded` | internet is needed once: run `.venv/bin/python download_models.py` |
+| Settings → AI engine says CPU but I have a GPU | read the reason shown there and `docs/GPU.md` |
+| Google button missing | `GOOGLE_CLIENT_ID/SECRET` not set (`docs/GOOGLE_OAUTH.md`) |
+| Invitation e-mail not received | SMTP not configured (the link is shown to the administrator), or check spam; resend from Users |
+| Screen did not scroll (older version) | fixed: the layout grid row was unbounded; update `css/app.css` |
 | Everything is “Unreadable” | camera too far/dark; raise `VEHICLE_IMGSZ` to 640; lower `OCR_CONFIDENCE_THRESHOLD` to 0.45; test with `test_ocr.py photo.jpg` |
 | PC is slow | `PROCESS_EVERY_N_FRAMES=8`, `VEHICLE_IMGSZ=320`, `UGV_CPU_THREADS=2`, effects *Lite/Off* |
 | Days start at the wrong hour | Settings → Time zone (default Asia/Karachi) |
@@ -135,10 +162,11 @@ hostile text (no script injection), sounds, cursor effects, dark theme and phone
 
 ## 10. Project layout
 ```
-backend/   main.py (API + workers)  database.py  auth.py  plates.py  timeutil.py  config.py
-           detector.py  ai_models.py  plate_locator.py  ocr_engine.py  camera.py  tracker.py
-frontend/  index.html  css/  js/ (main, sfx, fx, ui, api, views/*)  fonts/ (OFL)
+backend/   main.py (API + workers)  database.py  auth.py  google_oauth.py  mailer.py  plates.py  timeutil.py  config.py
+           detector.py  ai_models.py  device.py  model_manager.py  plate_locator.py  ocr_engine.py  camera.py  tracker.py
+frontend/  index.html  css/ (app, brand)  js/ (main, intro, landing, auth, brand, sfx, fx, ui, api, views/*)  assets/brand/ (logo)  fonts/ (OFL)
 models/    yolo11n.onnx  yolo-v9-t-384-license-plates-end2end.onnx   (+ the OCR model after setup)
 tests/     test_*.py  run_pipeline_check.py  ui/*.mjs        docs/  notebooks/  samples/
+tools/     models.py (model manager)  benchmark_ai.py        training/  (optional Kaggle training scripts)
 ```
-Licences: Outfit and Barlow Condensed fonts (SIL OFL, in `frontend/fonts/`), YOLO11n (Ultralytics, AGPL-3.0), the plate detector from the *open-image-models* project, PP-OCRv5 (Apache-2.0). Check the licence terms before any commercial or public deployment.
+The University of Layyah logo is the original image taken from the NPRS design deck (`frontend/assets/brand/ul-logo-original.png`) and is used unaltered (only resized copies exist). Licences: Outfit and Barlow Condensed fonts (SIL OFL, in `frontend/fonts/`), YOLO11n (Ultralytics, AGPL-3.0), the plate detector from the *open-image-models* project, PP-OCRv5 (Apache-2.0). Check the licence terms before any commercial or public deployment.

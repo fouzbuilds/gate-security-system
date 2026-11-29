@@ -3,8 +3,7 @@
 // Everything sleeps when nothing moves (no idle CPU) and can be turned down to "Lite" or "Off".
 const KEY = "ugv_fx";
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-const weak = (navigator.hardwareConcurrency || 4) <= 2;
-let mode = localStorage.getItem(KEY) || (reduce ? "off" : weak ? "lite" : "full");
+let mode = localStorage.getItem(KEY) || (reduce ? "off" : "lite");   // fresh install: Lite (Full is one click away in Display & sound)
 const root = document.documentElement;
 let canvas, ctx, W = 0, H = 0, dpr = 1;
 const SCALE = 5;                                   // the trail is simulated at 1/5 size, then smoothed up

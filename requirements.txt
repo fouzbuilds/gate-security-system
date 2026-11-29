@@ -1,4 +1,5 @@
-# University Gate - CPU-only requirements (no PyTorch, no Ultralytics, no CUDA)
+# University Gate - default requirements: runs on any computer, on the CPU (no PyTorch, no Ultralytics).
+# For GPU acceleration see requirements-gpu.txt and docs/GPU.md
 #
 # Vehicle detector : YOLO11n (nano) ONNX      -> onnxruntime
 # Plate detector   : YOLOv9-tiny ONNX         -> onnxruntime
@@ -10,7 +11,7 @@ uvicorn[standard]
 python-multipart
 opencv-python-headless
 numpy
-onnxruntime            # CPU build. Do NOT install onnxruntime-gpu.
+onnxruntime            # CPU build (default). For a GPU swap it for the package in requirements-gpu.txt; never install both.
 tzdata                 # time-zone database (needed on Windows; harmless elsewhere)
 
 # "rapidocr" itself is installed with --no-deps (run.sh/run.bat do it), because otherwise it
