@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Muhammad Ahmar. See LICENSE.
 """Shared test setup: every test run gets its own empty data folder, and the AI models are not loaded
 (API tests simulate a vehicle crossing by calling main.handle_crossing directly)."""
 import os

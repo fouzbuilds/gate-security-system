@@ -3,9 +3,8 @@
 database.py
 SQLite data layer for University Gate (NPRS). Plain sqlite3 (stdlib): nothing extra to install or break.
 
-Schema version 3 (this file upgrades an older database automatically, after making a copy of it):
-  users          Admin / Guard accounts + e-mail, invite status, Google link   (SRS FR-31, FR-32, FR-34)
-  invitations    hashed, expiring, single-use tokens for account activation and password reset
+Schema version 2 (this file upgrades an older database automatically, after making a copy of it):
+  users          Admin / Guard accounts                      (SRS FR-31, FR-32, FR-34)
   sessions       signed-in browsers (hashed tokens)
   faculty        owner records: name, employee ID, department, designation, contact, photo (FR-20..22)
   vehicles       plate, type, make/model, colour, province, linked owner (FR-22..24)
@@ -24,7 +23,7 @@ from contextlib import contextmanager
 
 import timeutil
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 2
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.environ.get("UGV_DATA_DIR") or os.path.join(BASE_DIR, "data")
 DB_PATH = os.path.join(DATA_DIR, "gate.db")
@@ -231,36 +230,6 @@ def _migrate_v1_to_v2(c):
         c.execute("UPDATE settings SET value='light' WHERE key='theme'")
 
 
-INVITATIONS_SQL = """CREATE TABLE IF NOT EXISTS invitations(
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    purpose TEXT NOT NULL CHECK(purpose IN ('invite','reset')),
-    token_hash TEXT NOT NULL UNIQUE,
-    email TEXT NOT NULL,
-    role TEXT NOT NULL,
-    created_by TEXT,
-    created_at INTEGER NOT NULL,
-    expires_at INTEGER NOT NULL,
-    used_at INTEGER,
-    revoked_at INTEGER)"""
-
-
-def _ensure_v3(c):
-    """Idempotent upgrade to schema v3 (works on a fresh v2 database and on one that is already v3):
-    users get e-mail / full name / invite status / Google subject, plus the invitations table."""
-    have = _columns(c, "users")
-    for name, ddl in (("email", "TEXT"), ("full_name", "TEXT NOT NULL DEFAULT ''"),
-                      ("status", "TEXT NOT NULL DEFAULT 'active'"), ("google_sub", "TEXT"),
-                      ("invited_by", "TEXT"), ("activated_at", "INTEGER")):
-        if name not in have:
-            c.execute(f"ALTER TABLE users ADD COLUMN {name} {ddl}")
-    c.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email COLLATE NOCASE) WHERE email IS NOT NULL")
-    c.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google ON users(google_sub) WHERE google_sub IS NOT NULL")
-    c.execute(INVITATIONS_SQL)
-    c.execute("CREATE INDEX IF NOT EXISTS idx_invitations_user ON invitations(user_id)")
-    c.execute("PRAGMA user_version=3")
-
-
 def init_db(seed_admin_password: str = None):
     """Create/upgrade the database. Returns the plaintext default admin password if a fresh admin
     account was just created, else None. Raises if the database cannot be opened or upgraded
@@ -313,7 +282,6 @@ def init_db(seed_admin_password: str = None):
         conn.close()
 
     with get_conn() as c:
-        _ensure_v3(c)
         for stmt in [s for s in INDEX_SQL.split(";") if s.strip()]:
             c.execute(stmt)
         for k, v in DEFAULT_SETTINGS.items():
@@ -358,63 +326,14 @@ def set_settings(values: dict):
 # ---------------------------------------------------------------------------
 def list_users():
     with get_conn() as c:
-        rows = [dict(r) for r in c.execute(
-            "SELECT id,username,role,enabled,must_change_password,created_at,last_login,email,full_name,status,"
-            "google_sub IS NOT NULL AS google_linked,invited_by,activated_at FROM users ORDER BY id")]
-        pending = {r["user_id"]: r["exp"] for r in c.execute(
-            "SELECT user_id, MAX(expires_at) exp FROM invitations WHERE purpose='invite' AND used_at IS NULL "
-            "AND revoked_at IS NULL GROUP BY user_id")}
-        now = now_ms()
-        for r in rows:
-            exp = pending.get(r["id"])
-            r["invite_expires_at"] = exp if r["status"] == "invited" else None
-            r["invite_expired"] = bool(r["status"] == "invited" and (exp is None or exp < now))
-            r["google_linked"] = bool(r["google_linked"])
-        return rows
+        return [dict(r) for r in c.execute(
+            "SELECT id,username,role,enabled,must_change_password,created_at,last_login FROM users ORDER BY id")]
 
 
 def get_user_by_username(u: str):
     with get_conn() as c:
         r = c.execute("SELECT * FROM users WHERE username=? COLLATE NOCASE", (u,)).fetchone()
         return dict(r) if r else None
-
-
-def get_user_by_email(email: str):
-    if not email:
-        return None
-    with get_conn() as c:
-        r = c.execute("SELECT * FROM users WHERE email=? COLLATE NOCASE", (email.strip(),)).fetchone()
-        return dict(r) if r else None
-
-
-def get_user_by_google_sub(sub: str):
-    with get_conn() as c:
-        r = c.execute("SELECT * FROM users WHERE google_sub=?", (sub,)).fetchone()
-        return dict(r) if r else None
-
-
-def unique_username(base: str) -> str:
-    """Username for an invited person, derived from the e-mail local part ('ali.khan@x.pk' -> 'ali.khan')."""
-    import re as _re
-    b = _re.sub(r"[^A-Za-z0-9._-]", "", base or "")[:24] or "user"
-    if len(b) < 3:
-        b = (b + "user")[:6]
-    cand, n = b, 1
-    with get_conn() as c:
-        while c.execute("SELECT 1 FROM users WHERE username=? COLLATE NOCASE", (cand,)).fetchone():
-            n += 1
-            cand = f"{b[:24]}{n}"
-    return cand
-
-
-def create_invited_user(username, email, full_name, role, invited_by):
-    """A person who has been invited but has not chosen a password yet. password_hash is an unusable
-    marker, so nobody can sign in with it; status 'invited' is switched to 'active' by activate_user()."""
-    with get_conn() as c:
-        cur = c.execute("INSERT INTO users(username,password_hash,role,enabled,must_change_password,created_at,"
-                        "email,full_name,status,invited_by) VALUES(?,?,?,1,0,?,?,?,'invited',?)",
-                        (username, "!invited", role, now_ms(), email, full_name, invited_by))
-        return cur.lastrowid
 
 
 def get_user_by_id(uid: int):
@@ -446,64 +365,6 @@ def set_user_password(uid: int, password_hash: str, must_change=False):
                   (password_hash, 1 if must_change else 0, uid))
 
 
-def set_user_email(uid: int, email):
-    with get_conn() as c:
-        c.execute("UPDATE users SET email=?, google_sub=NULL WHERE id=?", (email, uid))     # new address -> Google link must be redone
-
-
-def set_user_google_sub(uid: int, sub):
-    with get_conn() as c:
-        c.execute("UPDATE users SET google_sub=? WHERE id=?", (sub, uid))
-
-
-def activate_user(uid: int, password_hash: str):
-    with get_conn() as c:
-        c.execute("UPDATE users SET password_hash=?, status='active', must_change_password=0, activated_at=? WHERE id=?",
-                  (password_hash, now_ms(), uid))
-
-
-# ---- invitation / reset tokens (only the SHA-256 of a token is stored) ----
-def invitation_create(user_id, purpose, token_hash, email, role, expires_ms, created_by):
-    """Stores a new token and revokes every older unused token of the same kind for that user."""
-    t = now_ms()
-    with get_conn() as c:
-        c.execute("UPDATE invitations SET revoked_at=? WHERE user_id=? AND purpose=? AND used_at IS NULL AND revoked_at IS NULL",
-                  (t, user_id, purpose))
-        cur = c.execute("INSERT INTO invitations(user_id,purpose,token_hash,email,role,created_by,created_at,expires_at) "
-                        "VALUES(?,?,?,?,?,?,?,?)", (user_id, purpose, token_hash, email, role, created_by, t, expires_ms))
-        return cur.lastrowid
-
-
-def invitation_get(token_hash: str):
-    with get_conn() as c:
-        r = c.execute("SELECT i.*, u.username, u.full_name, u.status, u.enabled FROM invitations i "
-                      "JOIN users u ON u.id=i.user_id WHERE i.token_hash=?", (token_hash,)).fetchone()
-        return dict(r) if r else None
-
-
-def invitation_consume(inv_id: int) -> bool:
-    """Atomically marks a token as used. True only for the single caller that wins: a token can never be used twice."""
-    t = now_ms()
-    with get_conn() as c:
-        cur = c.execute("UPDATE invitations SET used_at=? WHERE id=? AND used_at IS NULL AND revoked_at IS NULL AND expires_at>?",
-                        (t, inv_id, t))
-        return cur.rowcount == 1
-
-
-def invitation_revoke_for_user(uid: int, purpose=None) -> int:
-    with get_conn() as c:
-        q, a = "UPDATE invitations SET revoked_at=? WHERE user_id=? AND used_at IS NULL AND revoked_at IS NULL", [now_ms(), uid]
-        if purpose:
-            q += " AND purpose=?"; a.append(purpose)
-        return c.execute(q, a).rowcount
-
-
-def invitation_purge_old():
-    with get_conn() as c:
-        c.execute("DELETE FROM invitations WHERE expires_at<? OR used_at IS NOT NULL OR revoked_at IS NOT NULL",
-                  (now_ms() - 30 * 86400 * 1000,))
-
-
 def delete_user(uid: int):
     with get_conn() as c:
         c.execute("DELETE FROM users WHERE id=?", (uid,))
@@ -516,7 +377,7 @@ def touch_login(uid: int):
 
 def count_enabled_admins(exclude_uid=None) -> int:
     with get_conn() as c:
-        q = "SELECT COUNT(*) n FROM users WHERE role='Admin' AND enabled=1 AND status='active'"
+        q = "SELECT COUNT(*) n FROM users WHERE role='Admin' AND enabled=1"
         args = []
         if exclude_uid is not None:
             q += " AND id<>?"
@@ -542,15 +403,9 @@ def session_get(token_hash: str, ttl_seconds: int, touch_every: int):
         if r["expires_at"] < t or not r["enabled"]:
             c.execute("DELETE FROM sessions WHERE token_hash=?", (token_hash,))
             return None
-        # the session keeps the TTL it was created with: a "remember me" session
-        # stays 30 days, a normal one 12 hours. It is encoded in the row itself
-        # (expires_at - last_seen), so no schema change is needed; the argument
-        # is only the fallback for a degenerate row.
-        row_ttl = r["expires_at"] - r["last_seen"]
-        ttl_ms = row_ttl if 3600 * 1000 <= row_ttl <= 30 * 24 * 3600 * 1000 else ttl_seconds * 1000
         if t - r["last_seen"] > touch_every * 1000:
             c.execute("UPDATE sessions SET last_seen=?, expires_at=? WHERE token_hash=?",
-                      (t, t + ttl_ms, token_hash))
+                      (t, t + ttl_seconds * 1000, token_hash))
         return dict(r)
 
 
@@ -819,6 +674,30 @@ def all_inside():
         return [dict(r) for r in rows]
 
 
+def _stay_start(conn, plate, upto_ts=None):
+    """Time of the FIRST matched ENTRY of the current stay = the earliest ENTRY after the last matched EXIT
+    (at or before upto_ts). None if there is no such ENTRY. Keeps 'since' and every stay time consistent
+    with record_event, which never moves 'since' on a repeated ENTRY."""
+    limit = upto_ts if upto_ts is not None else 2 ** 62
+    last_exit = conn.execute("SELECT MAX(ts) m FROM events WHERE plate=? AND status='MATCHED' AND direction='EXIT' AND ts<?",
+                             (plate, limit)).fetchone()["m"]
+    r = conn.execute("SELECT MIN(ts) m FROM events WHERE plate=? AND status='MATCHED' AND direction='ENTRY' AND ts<=? AND ts>?",
+                     (plate, limit, last_exit if last_exit is not None else -1)).fetchone()
+    return r["m"]
+
+
+def crossing_anomaly(plate: str, direction: str):
+    """None when this ENTRY/EXIT fits who is inside right now, otherwise a short sentence for the guard.
+    The event is still recorded either way (the camera really saw it); the caller raises an alert."""
+    st = get_state(plate)
+    inside = bool(st and st["inside"])
+    if direction == "ENTRY" and inside:
+        return "ENTRY seen for a vehicle that is already inside (no EXIT was recorded since its last entry). Please check."
+    if direction == "EXIT" and not inside:
+        return "EXIT seen for a vehicle that is not inside (no ENTRY was recorded before). Please check."
+    return None
+
+
 def recompute_state(plate: str, c=None):
     """Re-derive 'inside/outside' for one plate from its latest recognised ENTRY/EXIT event.
     Used after a correction so the inside list can never disagree with the history."""
@@ -829,9 +708,10 @@ def recompute_state(plate: str, c=None):
             conn.execute("DELETE FROM vehicle_state WHERE plate=?", (plate,))
             return
         inside = 1 if row["direction"] == "ENTRY" else 0
+        since = (_stay_start(conn, plate) or row["ts"]) if inside else 0
         conn.execute("INSERT INTO vehicle_state(plate,inside,since) VALUES(?,?,?) "
                      "ON CONFLICT(plate) DO UPDATE SET inside=excluded.inside, since=excluded.since",
-                     (plate, inside, row["ts"] if inside else 0))
+                     (plate, inside, since))
     if c is not None:
         run(c)
     else:
@@ -859,9 +739,13 @@ def record_event(ts, plate, vehicle_type, direction, status, owner=None, confide
             st = c.execute("SELECT inside, since FROM vehicle_state WHERE plate=?", (plate,)).fetchone()
             if direction == "EXIT" and st and st["inside"] and st["since"]:
                 stay = max(0, ts - st["since"])
-            c.execute("INSERT INTO vehicle_state(plate,inside,since) VALUES(?,?,?) "
-                      "ON CONFLICT(plate) DO UPDATE SET inside=excluded.inside, since=excluded.since",
-                      (plate, 1 if direction == "ENTRY" else 0, ts if direction == "ENTRY" else 0))
+            # A repeated ENTRY (vehicle already inside) keeps the ORIGINAL 'since' of this stay, so the stay
+            # time of the later EXIT is not under-reported. The event itself is still recorded (see crossing_anomaly).
+            repeated_entry = direction == "ENTRY" and st and st["inside"] and st["since"]
+            if not repeated_entry:
+                c.execute("INSERT INTO vehicle_state(plate,inside,since) VALUES(?,?,?) "
+                          "ON CONFLICT(plate) DO UPDATE SET inside=excluded.inside, since=excluded.since",
+                          (plate, 1 if direction == "ENTRY" else 0, ts if direction == "ENTRY" else 0))
         cur = c.execute(
             "INSERT INTO events(ts,plate,vehicle_type,kind,owner,confidence,stay_ms,direction,status,faculty_id,vehicle_id,"
             "image_path,plate_image_path,source,process_ms,is_demo) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -963,9 +847,8 @@ def correct_event(eid, new_plate, new_type, status, owner, faculty_id, vehicle_i
                    original_plate, original_type, 1.0 if status != ev["status"] or new_plate != ev["plate"] else ev["confidence"], eid))
         # recompute the stay of an EXIT, then the inside/outside state of both plates
         if ev["direction"] == "EXIT" and status == "MATCHED":
-            prev = c.execute("SELECT ts FROM events WHERE plate=? AND direction='ENTRY' AND status='MATCHED' AND ts<=? "
-                             "ORDER BY ts DESC LIMIT 1", (new_plate, ev["ts"])).fetchone()
-            c.execute("UPDATE events SET stay_ms=? WHERE id=?", (max(0, ev["ts"] - prev["ts"]) if prev else None, eid))
+            start = _stay_start(c, new_plate, ev["ts"])
+            c.execute("UPDATE events SET stay_ms=? WHERE id=?", (max(0, ev["ts"] - start) if start is not None else None, eid))
         elif status != "MATCHED":
             c.execute("UPDATE events SET stay_ms=NULL WHERE id=?", (eid,))
         for p in {ev["plate"], new_plate}:
@@ -1121,9 +1004,12 @@ def purge_by_retention(events_days: int, images_days: int):
                 paths += [p for p in (r["image_path"], r["plate_image_path"]) if p]
             for r in c.execute("SELECT evidence_path FROM alerts WHERE ts<? AND evidence_path<>''", (cutoff,)).fetchall():
                 paths.append("evidence/" + r["evidence_path"])
+            purged_plates = [r["plate"] for r in c.execute("SELECT DISTINCT plate FROM events WHERE ts<? AND plate<>'-'", (cutoff,)).fetchall()]
             deleted = c.execute("DELETE FROM events WHERE ts<?", (cutoff,)).rowcount
             c.execute("DELETE FROM alert_log WHERE alert_id IN (SELECT id FROM alerts WHERE ts<?)", (cutoff,))
             c.execute("DELETE FROM alerts WHERE ts<?", (cutoff,))
+            for p in purged_plates:                      # no 'phantom inside' vehicle whose ENTRY was just purged
+                recompute_state(p, c)
     return deleted, paths
 
 
