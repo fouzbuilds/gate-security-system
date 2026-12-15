@@ -1,4 +1,4 @@
-# Copyright (c) 2026 Muhammad Ahmar. See LICENSE.
+# Copyright (c) 2026 Muhammad Ahmar. Licensed under the MIT License — see LICENSE.
 """
 config.py
 One place for every AI setting. Nothing here needs editing for a normal install.

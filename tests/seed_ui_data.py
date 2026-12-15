@@ -1,4 +1,4 @@
-# Copyright (c) 2026 Muhammad Ahmar. See LICENSE.
+# Copyright (c) 2026 Muhammad Ahmar. Licensed under the MIT License — see LICENSE.
 """Fills a fresh data folder with realistic sample events (used by the browser tests and for screenshots).
 Usage: UGV_DATA_DIR=/tmp/x python tests/seed_ui_data.py"""
 import os, sys, time

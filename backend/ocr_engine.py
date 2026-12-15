@@ -1,4 +1,4 @@
-# Copyright (c) 2026 Muhammad Ahmar. See LICENSE.
+# Copyright (c) 2026 Muhammad Ahmar. Licensed under the MIT License — see LICENSE.
 """
 ocr_engine.py
 Lightweight, CPU-only number-plate OCR for University Gate.
@@ -30,6 +30,7 @@ from typing import List, Optional, Tuple
 import cv2
 import numpy as np
 
+import ai_models
 import config
 import plates
 
@@ -129,10 +130,10 @@ def _parse_model_name(name: str):
 class PlateOCR:
     """Thin wrapper around the PP-OCRv5 English mobile recognition model."""
 
-    def __init__(self):
+    def __init__(self, model_name: str = MODEL_NAME):
         self.ready = False
         self.error = ""
-        self.model_name = MODEL_NAME
+        self.model_name = model_name
         self._rec = None
         self._lock = threading.Lock()   # ONNX session is shared by threads; keep calls serial
 
@@ -140,8 +141,6 @@ class PlateOCR:
     def load(self) -> bool:
         t0 = time.perf_counter()
         try:
-            # Hard-disable GPU before anything imports a runtime.
-            os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
             os.makedirs(MODEL_DIR, exist_ok=True)
 
             from rapidocr.ch_ppocr_rec import TextRecognizer
@@ -153,7 +152,7 @@ class PlateOCR:
             _rapid_log.setLevel("WARNING")        # silence the wrapper's own chatter; we log what matters
 
             threads = config.cpu_threads()
-            lang, version, size = _parse_model_name(MODEL_NAME)
+            lang, version, size = _parse_model_name(self.model_name)
             cfg = ParseParams.load(_rapid_main.DEFAULT_CFG_PATH)
             cfg = ParseParams.update_batch(cfg, {
                 "Global.log_level": "warning",
@@ -162,7 +161,7 @@ class PlateOCR:
                 "Rec.model_type": size,
                 "Rec.ocr_version": version,
                 "Rec.rec_batch_num": 4,
-                "EngineConfig.onnxruntime.use_cuda": False,
+                "EngineConfig.onnxruntime.use_cuda": "CUDAExecutionProvider" in ai_models.providers(),
                 "EngineConfig.onnxruntime.use_dml": False,
                 "EngineConfig.onnxruntime.intra_op_num_threads": threads,
                 "EngineConfig.onnxruntime.inter_op_num_threads": 1,
@@ -184,7 +183,7 @@ class PlateOCR:
             self.error = ""
             if MODEL_PATH_OVERRIDE:
                 log.warning("Using a custom model file from UGV_OCR_MODEL_PATH: %s", MODEL_PATH_OVERRIDE)
-            log.info("OCR model loaded: %s | CPU mode (ONNX Runtime, %d thread(s), no GPU/CUDA) | load time %.2fs",
+            log.info("OCR model loaded: %s | ONNX Runtime, %d thread(s) | load time %.2fs",
                      self.model_name, threads, time.perf_counter() - t0)
             return True
         except Exception as e:  # missing package, download failed, corrupt model ...
@@ -254,3 +253,38 @@ class PlateOCR:
         except Exception as e:
             log.warning("OCR failed on this crop (%s: %s)", type(e).__name__, str(e)[:120])
             return None, 0.0, (time.perf_counter() - t0) * 1000
+
+
+class FastPlateEngine(PlateOCR):
+    """FastPlateOCR CCT models. Same read() interface and plate normalisation as PlateOCR."""
+
+    def load(self) -> bool:
+        try:
+            from fast_plate_ocr import LicensePlateRecognizer
+            onnx = ai_models.ensure_model_file(self.model_name + ".onnx")
+            cfg = config.model_path(self.model_name + "_plate_config.yaml")
+            if not os.path.isfile(cfg):   # small file, below ensure_model_file's size check
+                import urllib.request
+                urllib.request.urlretrieve(ai_models._DOWNLOADS[os.path.basename(cfg)], cfg)
+            self._rec = LicensePlateRecognizer(onnx_model_path=onnx, plate_config_path=cfg,
+                                               providers=ai_models.providers())
+            self._run([np.full((64, 128, 3), 255, np.uint8)])
+            self.ready, self.error = True, ""
+        except Exception as e:
+            self.ready, self.error = False, f"{type(e).__name__}: {e}"[:300]
+            log.error("OCR model could NOT be loaded (%s)", self.error)
+        return self.ready
+
+    @staticmethod
+    def _prepare(crop):
+        if crop is None or crop.ndim != 3 or crop.shape[0] < 8 or crop.shape[1] < 16:
+            return None
+        return crop          # the library resizes; two-line plates are handled by the model
+
+    def _run(self, imgs):
+        mode = self._rec.config.image_color_mode
+        imgs = [cv2.cvtColor(i, cv2.COLOR_BGR2GRAY if mode == "grayscale" else cv2.COLOR_BGR2RGB) for i in imgs]
+        with self._lock:
+            out = self._rec.run(imgs, return_confidence=True)
+        conf = [float(np.mean(p.char_probs[:max(1, len(p.plate))])) if p.plate and p.char_probs is not None else 0.0 for p in out]
+        return [p.plate for p in out], conf

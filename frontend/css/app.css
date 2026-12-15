@@ -1,4 +1,3 @@
-/* Copyright (c) 2026 Muhammad Ahmar. See LICENSE. */
 /* University Gate - liquid white theme.  Part 1: tokens, base, liquid background, glass, controls */
 
 @font-face{font-family:"Outfit";font-weight:400;font-display:swap;src:url(/fonts/outfit-latin-400-normal.woff2) format("woff2")}
@@ -90,7 +89,6 @@ html[data-fx="off"] #bg .blob{animation:none} html[data-fx="off"] #fx,html[data-
 .card.flat{box-shadow:var(--shadow-sm)}
 .card::before,.btn::after{content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;opacity:0;transition:opacity .35s var(--ease);
   background:radial-gradient(260px circle at var(--mx,50%) var(--my,0%),rgba(255,255,255,.55),transparent 60%)}
-.card:hover::before{opacity:1}
 :root[data-theme="dark"] .card::before{background:radial-gradient(260px circle at var(--mx,50%) var(--my,0%),rgba(255,255,255,.07),transparent 60%)}
 .card-h{display:flex;align-items:center;gap:10px;margin-bottom:14px}
 .card-h h2,.card-h h3{flex:1 1 auto}
@@ -426,3 +424,8 @@ html[data-fx="off"] .glass,html[data-fx="off"] .card,html[data-fx="off"] .toast,
 html[data-fx="lite"] .glass,html[data-fx="lite"] .card,html[data-fx="off"] .glass,html[data-fx="off"] .card{background:var(--glass-2)}
 html[data-fx="off"] #bg .blob{display:none}
 html[data-fx="off"] .view,html[data-fx="off"] .stagger>*,html[data-fx="off"] .io-item,html[data-fx="off"] .login-drop{animation:none}
+
+/* display & sound popover always above page content (topbar's backdrop-filter traps the popover's own z-index) */
+.topbar{position:relative;z-index:55}
+@media (max-width:760px){.topbar{position:sticky}}
+.pop{max-height:calc(100dvh - 120px);overflow-y:auto}

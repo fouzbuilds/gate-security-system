@@ -10,7 +10,8 @@ uvicorn[standard]
 python-multipart
 opencv-python-headless
 numpy
-onnxruntime            # CPU build. Do NOT install onnxruntime-gpu.
+onnxruntime            # CPU build. NVIDIA GPU: replace with onnxruntime-gpu (never install both)
+fast-plate-ocr         # CCT-XS / CCT-S v2 OCR
 tzdata                 # time-zone database (needed on Windows; harmless elsewhere)
 
 # "rapidocr" itself is installed with --no-deps (run.sh/run.bat do it), because otherwise it

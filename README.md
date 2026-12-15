@@ -1,6 +1,6 @@
 # University Gate — Number Plate Recognition System (NPRS)
 
-**Version 3.3** · Built by **Muhammad Ahmar** — BS Artificial Intelligence student at the University of Layyah · [GitHub](https://github.com/itxAhmar) · [LinkedIn](https://www.linkedin.com/in/muhammad-ahmar-5270b3390) · Licensed under MIT (see `LICENSE`, `NOTICE`).
+**Version 3.4** · Built by Muhammad Ahmar — BS Artificial Intelligence, University of Layyah — © 2026 Muhammad Ahmar. Licensed under MIT (see LICENSE and NOTICE).
 
 A security-gate assistant for a university. A camera watches the gate, the software finds each vehicle and its number
 plate, reads it, checks it against the approved faculty/staff vehicles and records every **entry** and **exit** with
@@ -140,3 +140,20 @@ models/    yolo11n.onnx  yolo-v9-t-384-license-plates-end2end.onnx   (+ the OCR 
 tests/     test_*.py  run_pipeline_check.py  ui/*.mjs        docs/  notebooks/  samples/
 ```
 Licences: Outfit and Barlow Condensed fonts (SIL OFL, in `frontend/fonts/`), YOLO11n (Ultralytics, AGPL-3.0), the plate detector from the *open-image-models* project, PP-OCRv5 (Apache-2.0). Check the licence terms before any commercial or public deployment.
+
+## Selectable AI models
+
+| Category | Light (default) | Medium | Heavy |
+|---|---|---|---|
+| Vehicle detection | YOLO11n | YOLO11s | YOLO11m |
+| Plate detection | YOLOv9-tiny | YOLO11s | YOLO11m |
+| OCR | PP-OCRv5 Mobile | FastPlateOCR CCT-XS v2 Global | FastPlateOCR CCT-S v2 Global |
+
+**Install:** `pip install -r requirements.txt`, `pip install --no-deps rapidocr`, then `python download_models.py --all` (internet needed once).
+Sources: Ultralytics assets (vehicle), [MorseTechLab](https://huggingface.co/morsetechlab/yolov11-license-plate-detection) (YOLO11 plate, AGPL-3.0), open-image-models (YOLOv9-t), ankandrew FastPlateOCR releases.
+
+**Settings:** sign in as administrator, open Settings, AI Engine. Pick any combination. **Test** loads the models without changing anything, **Apply** saves and switches now, **Save** takes effect after restart.
+
+**CPU/GPU:** CUDA, then DirectML, then CPU. For NVIDIA: `pip uninstall onnxruntime`, `pip install onnxruntime-gpu`; for Windows DirectML use `onnxruntime-directml`. `UGV_DEVICE=cpu` forces CPU. The card shows the provider in use. These notes replace any earlier "CPU only" statement.
+
+**Testing:** `python -m pytest tests`, then `python download_models.py --all`, then Test/Apply in Settings.

@@ -1,4 +1,3 @@
-// Copyright (c) 2026 Muhammad Ahmar. See LICENSE.
 // shared.js - pieces used by several screens: the vehicle verdict, the correction dialog, the guard decision buttons
 // and the event detail drawer.
 import { get, post } from "../api.js";

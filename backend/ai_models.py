@@ -1,4 +1,4 @@
-# Copyright (c) 2026 Muhammad Ahmar. See LICENSE.
+# Copyright (c) 2026 Muhammad Ahmar. Licensed under the MIT License — see LICENSE.
 """
 ai_models.py
 The two detection models of the pipeline, both as ONNX files run by ONNX Runtime
@@ -42,6 +42,35 @@ COCO_IDS = {"car": 2, "motorcycle": 3, "bus": 5, "truck": 7}
 TYPE_NAME = {2: "Car", 3: "Bike", 5: "Van", 7: "Van"}
 
 
+_HF = "https://huggingface.co/morsetechlab/yolov11-license-plate-detection/resolve/main/"
+_OCR = "https://github.com/ankandrew/cnn-ocr-lp/releases/download/arg-plates/"
+for _n in ("yolo11s.onnx", "yolo11m.onnx"):
+    _DOWNLOADS[_n] = "https://github.com/ultralytics/assets/releases/download/v8.4.0/" + _n
+for _n in ("license-plate-finetune-v1s.onnx", "license-plate-finetune-v1m.onnx"):
+    _DOWNLOADS[_n] = _HF + _n
+for _n in ("cct_xs_v2_global", "cct_s_v2_global"):
+    _DOWNLOADS[_n + ".onnx"] = _OCR + _n + ".onnx"
+    _DOWNLOADS[_n + "_plate_config.yaml"] = _OCR + _n + "_plate_config.yaml"
+
+# The nine selectable models: category -> tier -> (label, file or PP-OCR name)
+REGISTRY = {
+    "vehicle": {"light": ("YOLO11n", config.VEHICLE_MODEL), "medium": ("YOLO11s", "yolo11s.onnx"),
+                "heavy": ("YOLO11m", "yolo11m.onnx")},
+    "plate": {"light": ("YOLOv9-tiny", config.PLATE_MODEL), "medium": ("YOLO11s plate", "license-plate-finetune-v1s.onnx"),
+              "heavy": ("YOLO11m plate", "license-plate-finetune-v1m.onnx")},
+    "ocr": {"light": ("PP-OCRv5 Mobile", config.OCR_MODEL), "medium": ("FastPlateOCR CCT-XS v2 Global", "cct_xs_v2_global"),
+            "heavy": ("FastPlateOCR CCT-S v2 Global", "cct_s_v2_global")},
+}
+
+
+def providers() -> List[str]:
+    """Best available ONNX Runtime providers, CPU always last. UGV_DEVICE=cpu forces CPU."""
+    import onnxruntime as ort
+    have = ort.get_available_providers()
+    want = [] if os.environ.get("UGV_DEVICE", "").lower() == "cpu" else ["CUDAExecutionProvider", "DmlExecutionProvider"]
+    return [p for p in want if p in have] + ["CPUExecutionProvider"]
+
+
 def ensure_model_file(name_or_path: str) -> str:
     path = config.model_path(name_or_path)
     if os.path.isfile(path) and os.path.getsize(path) > 100_000:
@@ -64,8 +93,11 @@ def _session(path: str):
     so.inter_op_num_threads = 1
     so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
     so.log_severity_level = 3
-    # CPU only - the GPU providers are never requested.
-    return ort.InferenceSession(path, sess_options=so, providers=["CPUExecutionProvider"])
+    try:
+        return ort.InferenceSession(path, sess_options=so, providers=providers())
+    except Exception as e:
+        log.warning("GPU session failed (%s); falling back to CPU", str(e)[:100])
+        return ort.InferenceSession(path, sess_options=so, providers=["CPUExecutionProvider"])
 
 
 def _letterbox(img: np.ndarray, size_hw: Tuple[int, int]):
@@ -142,7 +174,8 @@ class OnnxPlateDetector:
         self.input_name = self.sess.get_inputs()[0].name
         self.output_name = self.sess.get_outputs()[0].name
         shp = self.sess.get_inputs()[0].shape
-        self.size = (int(shp[2]), int(shp[3]))
+        # YOLO11 exports are dynamic (size is a string) -> 640
+        self.size = (int(shp[2]), int(shp[3])) if isinstance(shp[2], int) else (640, 640)
         self.conf = conf
         self.name = os.path.basename(self.path)
         self.sess.run(None, {self.input_name: np.zeros((1, 3, *self.size), np.float32)})   # warm-up
@@ -154,6 +187,13 @@ class OnnxPlateDetector:
         img, r, (dw, dh) = _letterbox(vehicle_crop, self.size)
         rows = np.asarray(self.sess.run([self.output_name], {self.input_name: _to_tensor(img)})[0])
         H, W = vehicle_crop.shape[:2]
+        if rows.ndim == 3 and rows.shape[1] < rows.shape[2]:   # raw YOLO11 [1, 4+nc, N] -> same row layout
+            p = rows[0].T
+            s = p[:, 4:].max(1)
+            p, s = p[s >= self.conf], s[s >= self.conf]
+            xywh = np.stack([p[:, 0] - p[:, 2] / 2, p[:, 1] - p[:, 3] / 2, p[:, 2], p[:, 3]], 1)
+            keep = np.array(cv2.dnn.NMSBoxes(xywh.tolist(), s.tolist(), self.conf, 0.5)).flatten() if len(s) else []
+            rows = np.array([[0, x, y, x + w, y + h, 0, s[i]] for i in keep for x, y, w, h in [xywh[i]]]).reshape(-1, 7)
         out = []
         for row in rows.reshape(-1, rows.shape[-1]):
             score = float(row[6])

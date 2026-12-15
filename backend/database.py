@@ -1,4 +1,4 @@
-# Copyright (c) 2026 Muhammad Ahmar. See LICENSE.
+# Copyright (c) 2026 Muhammad Ahmar. Licensed under the MIT License — see LICENSE.
 """
 database.py
 SQLite data layer for University Gate (NPRS). Plain sqlite3 (stdlib): nothing extra to install or break.

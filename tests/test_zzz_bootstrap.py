@@ -1,4 +1,4 @@
-# Copyright (c) 2026 Muhammad Ahmar. See LICENSE.
+# Copyright (c) 2026 Muhammad Ahmar. Licensed under the MIT License — see LICENSE.
 """Quick demo mode used by the notebook: fills an EMPTY system only (never overwrites real data)."""
 import os
 

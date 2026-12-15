@@ -1,4 +1,3 @@
-// Copyright (c) 2026 Muhammad Ahmar. See LICENSE.
 // fx.js - the liquid feel: a gooey water trail that follows the cursor, splash rings on click,
 // a light that follows the pointer over buttons/cards, and a squishy ripple inside buttons.
 // Everything sleeps when nothing moves (no idle CPU) and can be turned down to "Lite" or "Off".
@@ -113,16 +112,6 @@ export function initFx() {
   resize(); addEventListener("resize", resize);
   document.addEventListener("visibilitychange", () => { if (document.hidden) { trail = []; rings = []; drops = []; } });
 
-  let moveRaf = 0, pending = null;
-  document.addEventListener("pointermove", (e) => {
-    if (e.pointerType === "touch") return;
-    // the light that follows the pointer over any liquid element (cards, buttons, nav)
-    const el = e.target.closest?.(".btn,.card,.nav-item");
-    if (el) { const r = el.getBoundingClientRect(); el.style.setProperty("--mx", (e.clientX - r.left) + "px"); el.style.setProperty("--my", (e.clientY - r.top) + "px"); }
-    if (mode !== "full") return;
-    pending = e;
-    if (!moveRaf) moveRaf = requestAnimationFrame(() => { moveRaf = 0; if (pending) addTrail(pending.clientX, pending.clientY, Math.abs(pending.movementX) + Math.abs(pending.movementY) > 30); });
-  }, { passive: true });
   document.addEventListener("pointerleave", () => { last = { x: -99, y: -99 }; });
   document.addEventListener("pointerdown", (e) => {
     last = { x: e.clientX, y: e.clientY };

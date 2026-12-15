@@ -1,4 +1,4 @@
-# Copyright (c) 2026 Muhammad Ahmar. See LICENSE.
+# Copyright (c) 2026 Muhammad Ahmar. Licensed under the MIT License — see LICENSE.
 """
 download_models.py - fetch every AI model once (needs internet), so the app can run fully offline later.
 
@@ -30,5 +30,15 @@ else:
     ok = False
     print("FAIL OCR model:", eng.error)
     print("     Check the internet connection and run this script again.")
+if "--all" in sys.argv:          # the other six selectable models
+    import detector
+    for cat, tiers in ai_models.REGISTRY.items():
+        for tier in ("medium", "heavy"):
+            try:
+                detector.Detector.build(cat, tier)
+                print("OK  ", cat, tiers[tier][0])
+            except Exception as e:
+                ok = False
+                print("FAIL", cat, tiers[tier][0], "-", e)
 print("\nAll models ready - the app can now run offline." if ok else "\nSome models are missing (see above).")
 sys.exit(0 if ok else 1)

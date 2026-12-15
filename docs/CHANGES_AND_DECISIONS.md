@@ -1,11 +1,11 @@
-# What changed in version 3.3, and why
+# What changed in version 2.0, and why
 
 ## 1. How the SRS was used
 The SRS (NPRS v1.2) is the requirements baseline. Where it was silent, vague or conflicted with how a real gate works,
 a sensible choice was made and is listed here so the client can confirm or change it. Nothing in the SRS was left out.
 
 ## 2. Open issues (OI-xx): what the software does until the client decides
-| OI | Question | What v3.3 does for now |
+| OI | Question | What v2.0 does for now |
 |---|---|---|
 | 01 | Accuracy target | none promised; confidence is stored for every read; unclear reads go to a person |
 | 02 | Response time | recognition time (ms) is saved with each event so a target can be measured |

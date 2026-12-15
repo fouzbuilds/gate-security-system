@@ -1,4 +1,4 @@
-# Copyright (c) 2026 Muhammad Ahmar. See LICENSE.
+# Copyright (c) 2026 Muhammad Ahmar. Licensed under the MIT License — see LICENSE.
 """End-to-end check with the REAL models: starts the server, plays a test video through the AI, and verifies
 events, pictures, the live stream (and that it stops when the browser leaves) and camera-failure behaviour.
 Usage: python tests/run_pipeline_check.py path/to/test_video.mp4      (needs the OCR model; see README)"""

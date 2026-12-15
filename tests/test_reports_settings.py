@@ -1,4 +1,4 @@
-# Copyright (c) 2026 Muhammad Ahmar. See LICENSE.
+# Copyright (c) 2026 Muhammad Ahmar. Licensed under the MIT License — see LICENSE.
 """Reports, settings, retention, test video (SRS FR-28..30, FR-36, NFR-12, AT-10, OI-05, OI-10)."""
 import csv
 import io

@@ -1,4 +1,4 @@
-# Copyright (c) 2026 Muhammad Ahmar. See LICENSE.
+# Copyright (c) 2026 Muhammad Ahmar. Licensed under the MIT License — see LICENSE.
 """
 main.py
 University Gate - Number Plate Recognition System (NPRS): FastAPI backend.
@@ -64,7 +64,7 @@ FRONTEND_DIR = os.path.join(BASE_DIR, "frontend")
 COOKIE_NAME = "ugv_token"
 MAX_UPLOAD_MB = int(os.environ.get("UGV_MAX_UPLOAD_MB", "300"))
 VIDEO_EXTS = {".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v"}
-APP_VERSION = "3.3"
+APP_VERSION = "3.4"
 
 COLOR_OK = (129, 181, 67)       # BGR: registered vehicle - green
 COLOR_UNKNOWN = (77, 72, 229)   # red
@@ -610,7 +610,6 @@ def handle_crossing(plate_text, vtype, conf, frame, box, plate_crop, direction, 
         key = (plate_text, direction)               # an EXIT right after an ENTRY is a real second event
         if ts - last_seen.get(key, 0) < dedupe_s * 1000:
             return
-        last_seen[key] = ts
         if len(last_seen) > 500:
             for k in list(last_seen)[:250]:
                 last_seen.pop(k, None)
@@ -626,6 +625,8 @@ def handle_crossing(plate_text, vtype, conf, frame, box, plate_crop, direction, 
         ts, plate_text or "-", vtype, direction, status, owner=owner, confidence=conf,
         faculty_id=veh["faculty_id"] if veh else None, vehicle_id=veh["id"] if veh else None, source=source,
         process_ms=int(process_ms), is_demo=(source == "test_video" or bool(veh and veh.get("is_demo"))))
+    if plate_text:
+        last_seen[(plate_text, direction)] = ts      # only after the event is really saved
     v_rel, p_rel = save_event_images(ev_id, ts, frame, box, plate_crop)
     if v_rel or p_rel:
         database.set_event_images(ev_id, v_rel, p_rel)
@@ -659,6 +660,7 @@ def ai_worker():
     collectors: dict = {}
     last_seen: dict = {}
     last_frame_id = -10 ** 9
+    session = None
 
     while True:
         try:
@@ -676,6 +678,11 @@ def ai_worker():
 
             frame = camera_obj.get_frame()
             source = camera_obj.source
+            if camera_obj.session != session:            # new source / video restarted: old positions mean nothing
+                session = camera_obj.session
+                trk = tracker_mod.CentroidTracker()
+                plate_cache.clear()
+                collectors.clear()
             h, w = frame.shape[:2]
             line_y = int(h * float(settings.get("line_position", 0.55) or 0.55))
             dedupe_s = float(settings.get("dedupe_seconds", 45) or 45)
@@ -691,6 +698,8 @@ def ai_worker():
 
             snapshot = []
             for t in tracks:
+                if t.missed:                              # not seen in this frame: no stale box, no OCR
+                    continue
                 cached = plate_cache.get(t.id)
                 label = (cached[0] or "unclear") if cached else f"{t.cls} {t.conf:.2f}"
                 kind = cached[1] if cached else "neutral"
@@ -713,6 +722,8 @@ def ai_worker():
                     direction = trk.check_crossing(t, line_y, entry_dir)             # 'ENTRY' or 'EXIT' (real travel direction)
                     if direction:
                         t0 = time.perf_counter()
+                        if detector_obj.ocr_ready and not col.crops:   # jumped over the line zone: use this frame
+                            col.offer(*detector_obj.extract_plate(frame, t.box))
                         while True:
                             pending = col.flush_next()
                             if pending is None:
@@ -1440,6 +1451,46 @@ def _validated_settings(body: SettingsIn) -> dict:
         else:
             out[k] = "" if v is None else str(v)
     return out
+
+
+class AiSelectionIn(BaseModel):
+    vehicle: str
+    plate: str
+    ocr: str
+
+
+def _ai_selection(body: AiSelectionIn) -> dict:
+    sel = {"vehicle": body.vehicle, "plate": body.plate, "ocr": body.ocr}
+    if any(t not in detector_mod.ai_models.REGISTRY[c] for c, t in sel.items()):
+        raise HTTPException(400, "Unknown model selection")
+    return sel
+
+
+@app.get("/api/ai/models")
+def api_ai_models(user=Depends(require_admin)):
+    reg = detector_mod.ai_models.REGISTRY
+    return {"options": {c: {t: v[0] for t, v in x.items()} for c, x in reg.items()},
+            "saved": detector_obj.selection(), "active": detector_obj.active,
+            "errors": detector_obj.errors, "device": detector_obj.device(),
+            "available_providers": detector_mod.ai_models.providers()}
+
+
+@app.post("/api/ai/{action}")
+def api_ai_action(action: str, body: AiSelectionIn, user=Depends(require_admin)):
+    sel = _ai_selection(body)
+    if action == "test":            # load into temporary objects; the running pipeline is untouched
+        out = {}
+        for cat, tier in sel.items():
+            try:
+                detector_obj.build(cat, tier)
+                out[cat] = ""
+            except Exception as e:
+                out[cat] = f"{type(e).__name__}: {e}"[:300]
+        return {"result": out}
+    if action not in ("save", "apply"):
+        raise HTTPException(404, "Unknown action")
+    database.set_settings({"ai_" + c: t for c, t in sel.items()})
+    return {"result": detector_obj.apply(sel) if action == "apply" else {}}
 
 
 @app.get("/api/settings")

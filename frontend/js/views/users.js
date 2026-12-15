@@ -1,4 +1,3 @@
-// Copyright (c) 2026 Muhammad Ahmar. See LICENSE.
 // users.js - guard and administrator accounts (SRS FR-31, FR-32, FR-34).
 import { get, post, patch, del } from "../api.js";
 import { h, icon, clear, toast, modal, confirmBox, field, selectBox, setBusy, fmtDateTime, toggle, skeletons } from "../ui.js";

@@ -1,4 +1,4 @@
-# Copyright (c) 2026 Muhammad Ahmar. See LICENSE.
+# Copyright (c) 2026 Muhammad Ahmar. Licensed under the MIT License — see LICENSE.
 """Entry/exit consistency: a repeated ENTRY or an EXIT with no ENTRY is still recorded, but it is flagged with an
 alert, never overwrites the stay start, and the stay time of the later EXIT is correct. Also: retention purge
 leaves no 'phantom inside' vehicle."""
