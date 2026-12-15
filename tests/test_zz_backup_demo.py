@@ -1,4 +1,4 @@
-# Copyright (c) 2026 Muhammad Ahmar. Licensed under the MIT License — see LICENSE.
+# Copyright (c) 2026 Muhammad Ahmar. See LICENSE.
 """Backup / restore and demo data (SRS FR-37, FR-39, OI-09, AT-12, AT-14). Runs last: a restore signs everybody out."""
 import json
 

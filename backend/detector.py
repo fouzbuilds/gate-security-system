@@ -1,4 +1,4 @@
-# Copyright (c) 2026 Muhammad Ahmar. Licensed under the MIT License — see LICENSE.
+# Copyright (c) 2026 Muhammad Ahmar. See LICENSE.
 """
 detector.py
 Vehicle detection + plate reading, all on CPU with ONNX Runtime (no PyTorch, no Ultralytics, no CUDA).

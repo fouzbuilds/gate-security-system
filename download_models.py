@@ -1,4 +1,4 @@
-# Copyright (c) 2026 Muhammad Ahmar. Licensed under the MIT License — see LICENSE.
+# Copyright (c) 2026 Muhammad Ahmar. See LICENSE.
 """
 download_models.py - fetch every AI model once (needs internet), so the app can run fully offline later.
 

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Muhammad Ahmar. See LICENSE.
 // settings.js - camera, test video (temporary), gate line, permissions, retention, e-mail, backup and demo data (administrator only).
 import { get, post, put, del, upload } from "../api.js";
 import { h, icon, clear, toast, field, selectBox, toggle, setBusy, confirmBox, setTimezone, downloadUrl, withBusy, relTime } from "../ui.js";
@@ -43,32 +44,6 @@ export default async function mount(ctx) {
     h("div", { class: "banner warn" }, icon("film"), h("span", {}, h("b", {}, "Test video — temporary. "), "Kept for this version so you can try the system without a camera. It will be removed in the next version. Events from it are marked “test video”.")),
     h("div", { class: "row wrap" }, vname, vrm), h("div", { class: "row wrap" }, vpick, vfile, h("span", { class: "hint" }, `Up to ${s.max_upload_mb} MB (.mp4, .avi, .mov, .mkv, .webm)`)),
     field("…or a video file already on the server", h("div", { class: "row" }, vpath, vuse), "Handy on Kaggle or Colab, where large uploads are limited.")));
-
-  // ---------- AI engine ----------
-  const ai = await get("/api/ai/models");
-  const pick = {};
-  const names = { vehicle: "Vehicle Detection Model", plate: "Number Plate Detection Model", ocr: "OCR / Number Recognition Model" };
-  const fields = Object.entries(names).map(([c, label]) => {
-    pick[c] = selectBox(Object.entries(ai.options[c]).map(([t, n]) => [t, `${t[0].toUpperCase() + t.slice(1)}: ${n}`]), ai.saved[c]);
-    return field(label, pick[c]);
-  });
-  const aiStatus = h("p", { class: "hint" });
-  const showDevice = (d) => { aiStatus.textContent = "Running on: " + (Object.entries(d).map(([c, p]) => `${c} ${p.replace("ExecutionProvider", "")}`).join(", ") || "no model loaded"); };
-  showDevice(ai.device);
-  const aiButton = (action, label, cls) => {
-    const b = h("button", { class: "btn " + cls }, label);
-    b.addEventListener("click", () => withBusy(b, async () => {
-      try {
-        const r = await post("/api/ai/" + action, { vehicle: pick.vehicle.value, plate: pick.plate.value, ocr: pick.ocr.value });
-        const bad = Object.entries(r.result).filter(([, e]) => e).map(([c, e]) => `${c}: ${e}`);
-        toast(bad.length ? bad.join(" | ") : { save: "Saved (used after restart)", apply: "Models applied", test: "All three models load correctly" }[action], bad.length ? "bad" : "ok");
-        showDevice((await get("/api/ai/models")).device);
-      } catch (e) { toast(e.message, "bad"); }
-    }));
-    return b;
-  };
-  root.append(card("AI Engine", "Choose each model separately. Heavier models are slower.", ...fields,
-    h("div", { class: "row wrap" }, aiButton("save", "Save", ""), aiButton("apply", "Apply", "btn-primary"), aiButton("test", "Test", "")), aiStatus));
 
   // ---------- gate line ----------
   const line = h("input", { type: "range", min: "0.1", max: "0.95", step: "0.01", value: s.line_position, "aria-label": "Gate line position" });
@@ -135,6 +110,37 @@ export default async function mount(ctx) {
     await withBusy(dRemove, async () => { try { const r = await post("/api/demo/remove"); toast(`Removed ${r.faculty} owners, ${r.vehicles} vehicles and ${r.events} test events`, "ok"); demo = await get("/api/demo"); drawDemo(); ctx.refreshDash(); } catch (e) { toast(e.message, "bad"); } });
   });
   drawDemo();
+  // ---- AI engine: choose each of the 9 models (vehicle / plate / OCR x Light, Medium, Heavy) ----
+  const aiBody = h("div", { class: "col gap-l" }, h("span", { class: "muted small" }, "Checking…"));
+  root.append(card("AI engine", "Choose each model separately. Heavier models are slower but more accurate.", aiBody));
+  (async () => {
+    try {
+      const ai = await get("/api/ai/models");
+      clear(aiBody);
+      const pick = {};
+      const names = { vehicle: "Vehicle Detection Model", plate: "Number Plate Detection Model", ocr: "OCR / Number Recognition Model" };
+      for (const [c, label] of Object.entries(names)) {
+        pick[c] = selectBox(Object.entries(ai.options[c]).map(([t, n]) => [t, `${t[0].toUpperCase() + t.slice(1)}: ${n}`]), ai.saved[c]);
+        aiBody.append(field(label, pick[c]));
+      }
+      const aiStatus = h("p", { class: "hint" });
+      const showDevice = (d) => { aiStatus.textContent = "Running on: " + (Object.entries(d || {}).map(([c, p]) => `${c} ${String(p).replace("ExecutionProvider", "")}`).join(", ") || "no model loaded"); };
+      showDevice(ai.device);
+      const aiButton = (action, label, cls) => {
+        const b = h("button", { class: "btn " + cls }, label);
+        b.addEventListener("click", () => withBusy(b, async () => {
+          try {
+            const r = await post("/api/ai/" + action, { vehicle: pick.vehicle.value, plate: pick.plate.value, ocr: pick.ocr.value });
+            const bad = Object.entries(r.result || {}).filter(([, e]) => e).map(([c, e]) => `${c}: ${e}`);
+            toast(bad.length ? bad.join(" | ") : { save: "Saved (used after restart)", apply: "Models applied", test: "All three models load correctly" }[action], bad.length ? "bad" : "ok");
+            showDevice((await get("/api/ai/models")).device);
+          } catch (e) { toast(e.message, "bad"); }
+        }));
+        return b;
+      };
+      aiBody.append(h("div", { class: "row wrap" }, aiButton("save", "Save", ""), aiButton("apply", "Apply", "btn-primary"), aiButton("test", "Test", "")), aiStatus);
+    } catch (e) { clear(aiBody).append(h("span", { class: "muted small" }, "Not available: " + e.message)); }
+  })();
   root.append(card("Demo data", "About 12 fictional owners and 14 vehicles to try the system. Remove them before live use.", dstat, h("div", { class: "row wrap" }, dLoad, dRemove),
     h("p", { class: "hint" }, "The demo includes the plate SAU-5341 so the sample test video shows a matched vehicle.")));
 }

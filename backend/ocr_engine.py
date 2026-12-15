@@ -1,4 +1,4 @@
-# Copyright (c) 2026 Muhammad Ahmar. Licensed under the MIT License — see LICENSE.
+# Copyright (c) 2026 Muhammad Ahmar. See LICENSE.
 """
 ocr_engine.py
 Lightweight, CPU-only number-plate OCR for University Gate.

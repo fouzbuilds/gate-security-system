@@ -1,4 +1,4 @@
-# Copyright (c) 2026 Muhammad Ahmar. Licensed under the MIT License — see LICENSE.
+# Copyright (c) 2026 Muhammad Ahmar. See LICENSE.
 """
 reset_password.py - forgot the password? Set a new one WITHOUT losing any data.
 

@@ -1,4 +1,4 @@
-# Copyright (c) 2026 Muhammad Ahmar. Licensed under the MIT License — see LICENSE.
+# Copyright (c) 2026 Muhammad Ahmar. See LICENSE.
 """
 main.py
 University Gate - Number Plate Recognition System (NPRS): FastAPI backend.
@@ -64,7 +64,7 @@ FRONTEND_DIR = os.path.join(BASE_DIR, "frontend")
 COOKIE_NAME = "ugv_token"
 MAX_UPLOAD_MB = int(os.environ.get("UGV_MAX_UPLOAD_MB", "300"))
 VIDEO_EXTS = {".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v"}
-APP_VERSION = "3.4"
+APP_VERSION = "3.5"
 
 COLOR_OK = (129, 181, 67)       # BGR: registered vehicle - green
 COLOR_UNKNOWN = (77, 72, 229)   # red

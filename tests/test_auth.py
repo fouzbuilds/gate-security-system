@@ -1,4 +1,4 @@
-# Copyright (c) 2026 Muhammad Ahmar. Licensed under the MIT License — see LICENSE.
+# Copyright (c) 2026 Muhammad Ahmar. See LICENSE.
 """Login, sessions, roles and the rules around them (SRS FR-31, FR-32, NFR-03, NFR-04, AT-11)."""
 import re
 

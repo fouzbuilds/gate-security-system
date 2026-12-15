@@ -1,4 +1,4 @@
-# Copyright (c) 2026 Muhammad Ahmar. Licensed under the MIT License — see LICENSE.
+# Copyright (c) 2026 Muhammad Ahmar. See LICENSE.
 """Regression tests for the live event pipeline (ai_worker) using a scripted camera and detector."""
 import numpy as np
 import pytest

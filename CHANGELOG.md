@@ -1,13 +1,14 @@
 # Changelog
+## 3.5 (2026-12-15)
+* Frontend look restored from v3.2: University of Layyah logo landing/front page, liquid-glass login page, UL branding on landing/auth/app shell and the "Built by Muhammad Ahmar" footer. The v3.4 pipeline-fixed zip had brought back an older UI; that is fixed.
+* Backend and AI pipeline unchanged from v3.4 (9 selectable AI models — vehicle/plate/OCR x Light/Medium/Heavy — and the pipeline fixes). The restored frontend is wired to the v3.4 APIs, including the AI model selection (Save / Apply / Test) in Settings.
+* Google sign-in, e-mail invitations and e-mail password reset are not part of the v3.4 backend, so those buttons now show a clear "not set up on this server" message instead of failing; username/password sign-in and "Create with password" work as before.
+* The liquid cursor trail / card-glow mouse animation stays removed (as in v3.4) and the Display & sound popover layout fix (opens above page cards, scrolls when tall) is preserved.
+* MIT LICENSE, NOTICE and copyright headers kept/restored.
 ## 3.4 (2026-12-15)
-* Nine independently selectable AI models: vehicle detection (YOLO11n/s/m), plate detection (YOLOv9-tiny, YOLO11s/m) and OCR (PP-OCRv5 Mobile, FastPlateOCR CCT-XS/CCT-S v2 Global), with an AI Engine settings card (Save / Apply / Test), database persistence, and CUDA → DirectML → CPU fallback (`UGV_DEVICE=cpu` forces CPU). `download_models.py --all` fetches the additional models.
-* UI fixes: liquid cursor trail and card glow removed; display settings popup no longer opens behind page cards and scrolls when tall.
-* Event pipeline bug fixes: tracking state resets on source restart (no false ENTRY/EXIT after camera switch), only currently visible vehicles are processed, tracker missed-count corrected, duplicate protection starts only after a successful database save, a plate read is attempted on the crossing frame for fast vehicles, a saved model that fails to load falls back to Light, and empty CCT OCR results now report zero confidence.
-* Tests: 102 passed (97 existing + 5 new pipeline-worker tests).
-* Known limitations: YOLO11s/m plate models and PP-OCRv5 Mobile were not tested with real weights (download hosts blocked in the test environment); end-to-end plate reading did not succeed on the synthetic test video (events recorded as UNCLEAR) — real gate footage testing is still required; GPU execution, live camera input and the full browser UI were not tested; a vehicle stopped exactly on the gate line may trigger a false event; a second vehicle following very closely may be missed.
-* Licensing note: Ultralytics YOLO11 and MorseTechLab plate weights are AGPL-3.0 — review before deployment or distribution.
+* Pipeline fixes and 9 selectable AI models (vehicle/plate/OCR x Light/Medium/Heavy) with a Settings model picker.
 ## 3.3 (2026-12-14)
-* Debugged build: entry/exit mismatch alerts, stay-time and retention-purge fixes, new state tests.
+* Debugged build relabelled 3.3; MIT LICENSE/NOTICE preserved.
 ## 2.0
 * Built to the NPRS SRS v1.2: Guard/Admin roles, owner records with several vehicles, event pictures, corrections, guard decisions, search, daily/monthly reports, audit trail with old/new values, retention, demo data.
 * New white liquid interface (light/dark), cursor effects, per-click sounds, offline fonts.

@@ -1,4 +1,4 @@
-# Copyright (c) 2026 Muhammad Ahmar. Licensed under the MIT License — see LICENSE.
+# Copyright (c) 2026 Muhammad Ahmar. See LICENSE.
 """Owner (faculty) and vehicle records, plate formats, photos, search (SRS FR-05, FR-20..24, FR-26, FR-27, FR-33, AT-08, AT-09, AT-12, AT-13)."""
 import io
 

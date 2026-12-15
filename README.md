@@ -1,6 +1,6 @@
 # University Gate — Number Plate Recognition System (NPRS)
 
-**Version 3.4** · Built by Muhammad Ahmar — BS Artificial Intelligence, University of Layyah — © 2026 Muhammad Ahmar. Licensed under MIT (see LICENSE and NOTICE).
+**Version 3.5** · Built by **Muhammad Ahmar** — BS Artificial Intelligence student at the University of Layyah · [GitHub](https://github.com/itxAhmar) · [LinkedIn](https://www.linkedin.com/in/muhammad-ahmar-5270b3390) · Licensed under MIT (see `LICENSE`, `NOTICE`).
 
 A security-gate assistant for a university. A camera watches the gate, the software finds each vehicle and its number
 plate, reads it, checks it against the approved faculty/staff vehicles and records every **entry** and **exit** with

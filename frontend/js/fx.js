@@ -1,10 +1,10 @@
+// Copyright (c) 2026 Muhammad Ahmar. See LICENSE.
 // fx.js - the liquid feel: a gooey water trail that follows the cursor, splash rings on click,
 // a light that follows the pointer over buttons/cards, and a squishy ripple inside buttons.
 // Everything sleeps when nothing moves (no idle CPU) and can be turned down to "Lite" or "Off".
 const KEY = "ugv_fx";
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-const weak = (navigator.hardwareConcurrency || 4) <= 2;
-let mode = localStorage.getItem(KEY) || (reduce ? "off" : weak ? "lite" : "full");
+let mode = localStorage.getItem(KEY) || (reduce ? "off" : "lite");   // fresh install: Lite (Full is one click away in Display & sound)
 const root = document.documentElement;
 let canvas, ctx, W = 0, H = 0, dpr = 1;
 const SCALE = 5;                                   // the trail is simulated at 1/5 size, then smoothed up
@@ -112,6 +112,8 @@ export function initFx() {
   resize(); addEventListener("resize", resize);
   document.addEventListener("visibilitychange", () => { if (document.hidden) { trail = []; rings = []; drops = []; } });
 
+  // NOTE: the liquid cursor trail and the card glow that followed the mouse were deliberately
+  // removed (v3.4 change report) and must not come back. Background blobs and click effects remain.
   document.addEventListener("pointerleave", () => { last = { x: -99, y: -99 }; });
   document.addEventListener("pointerdown", (e) => {
     last = { x: e.clientX, y: e.clientY };
