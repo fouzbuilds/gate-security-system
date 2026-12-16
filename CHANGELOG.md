@@ -1,4 +1,6 @@
 # Changelog
+## 3.6 (2026-12-16)
+* Heavy accuracy update by Fouz Khan (@fouzbuilds), merged from PR #2 — new `heavy-update/` folder, nothing existing overwritten: multi-frame voting + best-frame selection (`code/plate_voting.py`), plate crop enhancement before OCR (`code/plate_enhance.py`), Pakistani plate format correction + fuzzy database match (`code/plate_format.py`), plus the Ultra tier plan and low-confidence guard warning (`docs/UPDATE_PLAN.md`). The modules are ready to wire into the tracker/OCR pipeline; the Settings Light/Medium/Heavy model selection (27 combinations) is unchanged.
 ## 3.5 (2026-12-15)
 * Frontend look restored from v3.2: University of Layyah logo landing/front page, liquid-glass login page, UL branding on landing/auth/app shell and the "Built by Muhammad Ahmar" footer. The v3.4 pipeline-fixed zip had brought back an older UI; that is fixed.
 * Backend and AI pipeline unchanged from v3.4 (9 selectable AI models — vehicle/plate/OCR x Light/Medium/Heavy — and the pipeline fixes). The restored frontend is wired to the v3.4 APIs, including the AI model selection (Save / Apply / Test) in Settings.
