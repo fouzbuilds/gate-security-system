@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Muhammad Ahmar. See LICENSE.
 """Login, sessions, roles and the rules around them (SRS FR-31, FR-32, NFR-03, NFR-04, AT-11)."""
 import re
 
@@ -8,11 +9,7 @@ import auth
 import database
 import main
 
-PUBLIC = {"/api/health", "/api/auth/login", "/api/auth/session",
-          # invitation / reset / Google flows are public by nature; each one is protected by its own token or state check
-          # and has its own tests in test_invitations.py and test_google.py
-          "/api/auth/providers", "/api/auth/invite/verify", "/api/auth/invite/activate", "/api/auth/forgot",
-          "/api/auth/reset/verify", "/api/auth/reset", "/api/auth/google/start", "/api/auth/google/callback"}
+PUBLIC = {"/api/health", "/api/auth/login", "/api/auth/session"}
 
 
 def test_health_is_open(client):
@@ -102,20 +99,6 @@ def test_session_survives_restart_and_logout_ends_it(admin):
     assert r.status_code == 200
     assert c2.post("/api/auth/logout").status_code == 200
     assert c2.get("/api/auth/me").status_code == 401
-
-
-def test_remember_me_gives_a_30_day_session(admin):
-    c = make_client()
-    r = c.post("/api/auth/login", json={"username": "admin", "password": ADMIN_PW, "remember_me": True})
-    assert r.status_code == 200
-    assert "Max-Age=2592000" in r.headers.get("set-cookie", "")      # 30 days, not 12 hours
-    with database.get_conn() as db:
-        rows = [r for r in db.execute("SELECT expires_at, last_seen FROM sessions")]
-    assert rows and max(r["expires_at"] - r["last_seen"] for r in rows) >= 2592000000 - 60000
-    c2 = make_client()                                                # without it, the session is back to 12 hours
-    r = c2.post("/api/auth/login", json={"username": "admin", "password": ADMIN_PW})
-    assert r.status_code == 200
-    assert "Max-Age=43200" in r.headers.get("set-cookie", "")
 
 
 def test_session_tokens_are_not_stored_in_clear(admin):

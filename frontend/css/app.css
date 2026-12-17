@@ -425,3 +425,8 @@ html[data-fx="off"] .glass,html[data-fx="off"] .card,html[data-fx="off"] .toast,
 html[data-fx="lite"] .glass,html[data-fx="lite"] .card,html[data-fx="off"] .glass,html[data-fx="off"] .card{background:var(--glass-2)}
 html[data-fx="off"] #bg .blob{display:none}
 html[data-fx="off"] .view,html[data-fx="off"] .stagger>*,html[data-fx="off"] .io-item,html[data-fx="off"] .login-drop{animation:none}
+
+/* display & sound popover always above page content (topbar's backdrop-filter traps the popover's own z-index) */
+.topbar{position:relative;z-index:70}
+@media (max-width:760px){.topbar{position:sticky}}
+.pop{max-height:calc(100dvh - 120px);overflow-y:auto}

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Muhammad Ahmar. See LICENSE.
 // users.js - accounts by invitation (SRS FR-31, FR-32, FR-34, FR-45). Administrators invite people by e-mail and set the role;
 // the person activates the account and chooses their own password. Roles are only ever changed here.
 import { get, post, patch, del } from "../api.js";
@@ -21,8 +22,9 @@ export default async function mount(ctx) {
   async function load() {
     clear(body).append(h("tr", {}, h("td", { colspan: 6 }, ...skeletons(2, 44))));
     try {
-      const [users, prov] = await Promise.all([get("/api/users"), get("/api/auth/providers")]);
-      status.textContent = `E-mail sending: ${prov.email ? "configured" : "not configured (invitation links will be shown to you to share)"} · Google sign-in: ${prov.google ? "configured" : "not configured"}`;
+      const [users, prov] = await Promise.all([get("/api/users"), get("/api/auth/providers").catch(() => null)]);
+      if (prov) status.textContent = `E-mail sending: ${prov.email ? "configured" : "not configured (invitation links will be shown to you to share)"} · Google sign-in: ${prov.google ? "configured" : "not configured"}`;
+      else { status.textContent = "E-mail invitations and Google sign-in are not available on this server. Use “Create with password” to add a user."; invite.style.display = "none"; }
       clear(body);
       users.forEach((u) => {
         const self = u.username.toLowerCase() === ctx.me.username.toLowerCase(), pending = u.status === "invited";

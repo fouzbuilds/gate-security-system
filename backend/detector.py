@@ -1,7 +1,7 @@
+# Copyright (c) 2026 Muhammad Ahmar. See LICENSE.
 """
 detector.py
-Vehicle detection + plate reading with ONNX Runtime: GPU when a working GPU provider is found (device.py), otherwise CPU.
-No PyTorch, no Ultralytics package.
+Vehicle detection + plate reading, all on CPU with ONNX Runtime (no PyTorch, no Ultralytics, no CUDA).
 
 Pipeline (the public methods used by main.py are unchanged):
   frame -> YOLO11n (nano) vehicle boxes            detect_vehicles()
@@ -23,14 +23,10 @@ import time
 import cv2
 import numpy as np
 
-# A GPU is only hidden when the administrator chose UGV_DEVICE=cpu (see device.py / docs/GPU.md).
-import config as _cfg
-if _cfg.DEVICE == "cpu":
-    os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
-
 import ai_models
 import config
-import device
+import database
+import heavy_accuracy
 import ocr_engine
 import plate_locator
 import plates
@@ -51,7 +47,11 @@ class Detector:
     def __init__(self):
         self._vehicle = None        # ai_models.OnnxVehicleDetector
         self._plate = None          # ai_models.OnnxPlateDetector
-        self._ocr = ocr_engine.PlateOCR()
+        self._ocr = None
+        self._loaded = False
+        self.active = {}            # category -> loaded tier
+        self.errors = {}
+        self._switch = threading.Lock()
         self.ready = False          # True once loading finished AND the vehicle detector works
         self.plate_ready = False    # True when the ONNX plate detector is loaded
         self.ocr_ready = False      # True once the OCR model is loaded
@@ -60,45 +60,74 @@ class Detector:
     def load_in_background(self):
         threading.Thread(target=self._load, daemon=True).start()
 
+    # ---- model selection -----------------------------------------------------
+    def selection(self) -> dict:
+        """Saved tier per category ('light' when nothing valid is saved)."""
+        out = {}
+        for cat, tiers in ai_models.REGISTRY.items():
+            v = database.get_setting("ai_" + cat, "light")
+            out[cat] = v if v in tiers else "light"
+        return out
+
+    @staticmethod
+    def build(cat: str, tier: str):
+        """Load one model; raises with the reason when it cannot be loaded."""
+        name = ai_models.REGISTRY[cat][tier][1]
+        if cat == "vehicle":
+            return ai_models.OnnxVehicleDetector(name, config.VEHICLE_IMGSZ, config.CONFIDENCE_THRESHOLD,
+                                                 config.VEHICLE_CLASSES)
+        if cat == "plate":
+            return ai_models.OnnxPlateDetector(name, config.PLATE_CONFIDENCE_THRESHOLD,
+                                               imgsz=1280 if tier == "ultra" else 640)
+        eng = (ocr_engine.PlateOCR if tier == "light" else ocr_engine.FastPlateEngine)(name)
+        if not eng.load():
+            raise RuntimeError(eng.error)
+        return eng
+
+    def apply(self, sel: dict) -> dict:
+        """Hot-load the selection. A model that fails leaves the previous one running.
+        -> {category: error text or ''}"""
+        with self._switch:
+            result = {}
+            for cat, tier in sel.items():
+                if self.active.get(cat) == tier:
+                    result[cat] = ""
+                    continue
+                try:
+                    model = self.build(cat, tier)
+                    setattr(self, "_" + cat, model)
+                    self.active[cat] = tier
+                    result[cat] = ""
+                    self.errors.pop(cat, None)
+                except Exception as e:
+                    result[cat] = self.errors[cat] = f"{type(e).__name__}: {e}"[:300]
+                    ai_models.log.error("%s model '%s' not loaded: %s", cat, tier, result[cat])
+            if self._vehicle is not None and self._loaded:
+                self.ready = True                       # a later Apply can recover from a failed start
+            self.plate_ready = self._plate is not None
+            self.ocr_ready = bool(self._ocr and self._ocr.ready)
+            self.loading_error = " | ".join(f"{c}: {e}" for c, e in self.errors.items())
+            return result
+
+    def device(self) -> dict:
+        """Provider each loaded model is really running on."""
+        out = {}
+        for cat in ("vehicle", "plate", "ocr"):
+            m = getattr(self, "_" + cat)
+            sess = getattr(m, "sess", None) or getattr(getattr(m, "_rec", None), "model", None)
+            if m is not None:
+                out[cat] = sess.get_providers()[0] if hasattr(sess, "get_providers") else ai_models.providers()[0]
+        return out
+
     def _load(self):
-        errors = []
-        log = ai_models.log
-        log.info("AI device setting: %s | ONNX Runtime providers available: %s", config.DEVICE, ", ".join(device.available_providers()) or "none")
-        try:
-            t0 = time.perf_counter()
-            self._vehicle = ai_models.OnnxVehicleDetector(config.VEHICLE_MODEL, config.VEHICLE_IMGSZ,
-                                                          config.CONFIDENCE_THRESHOLD, config.VEHICLE_CLASSES)
-            log.info("Vehicle Model: YOLO Nano (%s, input %dx%d, classes: %s) | %.2fs",
-                     self._vehicle.name, self._vehicle.size[1], self._vehicle.size[0],
-                     ",".join(config.VEHICLE_CLASSES), time.perf_counter() - t0)
-        except Exception as e:
-            errors.append(f"Vehicle model: {type(e).__name__}: {e}")
-            log.error("Vehicle model could NOT be loaded (%s). No vehicles will be detected.", e)
-        try:
-            t0 = time.perf_counter()
-            self._plate = ai_models.OnnxPlateDetector(config.PLATE_MODEL, config.PLATE_CONFIDENCE_THRESHOLD)
-            self.plate_ready = True
-            log.info("Plate Model: YOLOv9-tiny plate detector (%s, input %dx%d) | %.2fs",
-                     self._plate.name, self._plate.size[1], self._plate.size[0], time.perf_counter() - t0)
-        except Exception as e:
-            errors.append(f"Plate model: {type(e).__name__}: {e}")
-            log.warning("Plate detector could NOT be loaded (%s). Using the simple OpenCV plate finder instead.", e)
-        # OCR loads independently: if it fails, vehicles are still detected
-        # and plates simply show as "unclear" instead of crashing the system.
-        self.ocr_ready = self._ocr.load()
-        if self.ocr_ready:
-            log.info("OCR Model: PP-OCRv5 Mobile (%s)", config.OCR_MODEL)
-        else:
-            errors.append(f"OCR: {self._ocr.error}")
-        self.loading_error = " | ".join(errors)
-        sm = device.summary()
-        for role, m in sm["models"].items():
-            log.info("Running %s on: %s%s", role, m["provider"], " (GPU)" if m["gpu"] else " (CPU)")
-        if not sm["gpu_active"]:
-            log.info("AI is running on the CPU%s", "" if sm["gpu_available"] or config.DEVICE == "cpu" else " (no usable GPU provider found, see docs/GPU.md)")
-        # `ready` flips last, after every model was attempted, so no vehicle can cross
-        # the line while OCR is still loading.
-        self.ready = self._vehicle is not None
+        ai_models.log.info("ONNX Runtime providers: %s", ", ".join(ai_models.providers()))
+        failed = {c: e for c, e in self.apply(self.selection()).items() if e}
+        if failed:                                  # a saved model cannot load: keep the gate working
+            self.apply({c: "light" for c in failed})
+            self.errors.update({c: f"saved model failed, using Light ({e})" for c, e in failed.items()})
+            self.loading_error = " | ".join(f"{c}: {e}" for c, e in self.errors.items())
+        self._loaded = True
+        self.ready = self._vehicle is not None   # flips last, after every model was attempted
 
     def detect_vehicles(self, frame: np.ndarray):
         """-> list of (box(x1,y1,x2,y2), vehicle_type, confidence)"""
@@ -138,12 +167,36 @@ class Detector:
             ai_models.log.warning("Plate detection failed (%s: %s)", type(e).__name__, str(e)[:100])
             return None, 0.0
 
+    def heavy_accuracy_enabled(self) -> bool:
+        """True only when the plate or OCR model selected in Settings and
+        actually loaded is Heavy/Ultra. Light/Medium keep the original path."""
+        return (heavy_accuracy.is_heavy_tier(self.active.get("plate"))
+                or heavy_accuracy.is_heavy_tier(self.active.get("ocr")))
+
     def read_plate_crop(self, crop: np.ndarray):
-        """OCR a plate crop -> (plate_text or None, confidence). Never raises."""
+        """OCR a plate crop -> (plate_text or None, confidence). Never raises.
+
+        Heavy/Ultra plate or OCR selected: also OCR an enhanced crop
+        (upscale/contrast/sharpen, Fouz Khan PR #2) and keep the better read.
+        Any heavy-path failure falls back to the original result. With
+        Light/Medium selected this is exactly the original behaviour."""
         if not self.ocr_ready:
             return None, 0.0
         plate, conf, _ms = self._ocr.read(crop)
-        return plate, conf
+        if not self.heavy_accuracy_enabled():
+            return plate, conf
+        try:
+            enhanced = heavy_accuracy.enhance_plate(crop)
+            e_plate, e_conf, _e_ms = self._ocr.read(enhanced)
+            e_plate = (heavy_accuracy.correct_plate_text(e_plate) or e_plate) if e_plate else None
+            plate = (heavy_accuracy.correct_plate_text(plate) or plate) if plate else None
+            if e_plate and (not plate or e_conf > conf):
+                return e_plate, e_conf
+            return plate, conf
+        except Exception as e:
+            ai_models.log.warning("Heavy accuracy path failed (%s: %s); using original OCR result",
+                                  type(e).__name__, str(e)[:100])
+            return plate, conf
 
     def read_plate(self, frame: np.ndarray, box):
         """Backward-compatible API: -> (plate_text or None, confidence).

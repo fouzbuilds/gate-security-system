@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Muhammad Ahmar. See LICENSE.
 """Recognition events: entry/exit, unknown, unreadable, pictures, corrections, decisions, alerts
 (SRS FR-01, FR-04, FR-06, FR-07, FR-09, FR-10..19, FR-25, FR-40, AT-01..AT-07, AT-15)."""
 import os
