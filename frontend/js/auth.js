@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Muhammad Ahmar. See LICENSE.
 // auth.js - sign-in, forgot password, invitation activation, password reset, forced password change.
 // Layout follows the NPRS UI/UX deck (slides 11-15): dark page, brand header, white card, green primary button.
 import { h, clear, toast, icon } from "./ui.js";
@@ -95,7 +96,7 @@ export async function showLogin(app, { onSignedIn, message = "", kind = "error" 
           h("p", { class: "lg-sub" }, "Login to Continue"),
           form,
           h("div", { class: "lg-note" }, icon("info"), h("div", {}, h("b", {}, "Invitation Only Access"), h("span", {}, "Please use your university invited email."))),
-          h("p", { class: "lg-foot" }, "© 2025 University of Layyah. All rights reserved.")),
+          h("p", { class: "lg-foot" }, "© 2025 University of Layyah. All rights reserved. Built by Muhammad Ahmar.")),
         h("div", { class: "lg-under" },
           h("a", { href: "#/" }, "← Back to the NPRS home page"),
           h("div", {}, "This gate is monitored by cameras. Vehicle images and plate numbers are recorded for access control and premises security.")))));
@@ -121,7 +122,13 @@ export async function showLogin(app, { onSignedIn, message = "", kind = "error" 
       gBtn.addEventListener("click", () => { err.textContent = "Google sign-in is not set up on this server yet. An administrator can set it up — see docs/GOOGLE_OAUTH.md."; err.className = "lg-err"; });
       googleSlot.append(gBtn);
     }
-  } catch { /* server not ready: password sign-in still shown */ }
+  } catch {                                                         // no providers endpoint on this server: still show the button (design), with a clear message
+    clear(googleSlot);
+    googleSlot.append(h("div", { class: "lg-or" }, "or"));
+    const gBtn = h("button", { class: "lg-google", type: "button" }, googleG(), "Continue with Google");
+    gBtn.addEventListener("click", () => { err.textContent = "Google sign-in is not set up on this server yet. Please sign in with your username and password."; err.className = "lg-err"; });
+    googleSlot.append(gBtn);
+  }
 }
 
 // ---------------- forgot password ----------------
@@ -135,7 +142,7 @@ export function showForgot(app) {
     if (!email.value.includes("@")) { err.textContent = "Enter the e-mail address of your account."; return; }
     busy(btn, true, "Sending…");
     try { const r = await post("/api/auth/forgot", { email: email.value.trim() }); okm.textContent = r.message; }
-    catch (ex) { err.textContent = ex.message; } finally { busy(btn, false); }
+    catch (ex) { err.textContent = ex.status === 404 ? "Password reset by e-mail is not available on this server. Please ask an Administrator to reset your password." : ex.message; } finally { busy(btn, false); }
   });
   page(app, h("div", { class: "auth-card" }, h("h1", {}, "Forgot password"), h("p", { class: "sub" }, "Enter your account e-mail. If it belongs to an active account we will send a link to choose a new password. You can also ask an Administrator to reset it."), form), { back: false });
   setTimeout(() => email.focus(), 80);
@@ -166,7 +173,7 @@ async function tokenScreen(app, { token, verifyPath, title, lead, button, submit
     if (p1.input.value !== p2.input.value) { err.textContent = "The two passwords are not the same."; return; }
     busy(btn, true, "Saving…");
     try { const me = await post(submitPath, needEmail ? { token, password: p1.input.value, confirm_email: email.value.trim() } : { token, password: p1.input.value }); toast("Password saved", "ok"); await onSignedIn(me); }
-    catch (ex) { err.textContent = ex.message; } finally { busy(btn, false); }
+    catch (ex) { err.textContent = ex.status === 404 ? "Password reset by e-mail is not available on this server. Please ask an Administrator to reset your password." : ex.message; } finally { busy(btn, false); }
   });
   page(app, h("div", { class: "auth-card" }, h("h1", {}, title), h("p", { class: "sub" }, lead), form), { back: false });
 }
@@ -188,7 +195,7 @@ export function showForcedPassword(app, me, { onDone, onSignOut }) {
     if (n1.input.value !== n2.input.value) { err.textContent = "The two new passwords are not the same."; return; }
     busy(btn, true, "Saving…");
     try { await post("/api/auth/change-password", { current_password: cur.input.value, new_password: n1.input.value }); toast("Password changed", "ok"); await onDone(await get("/api/auth/me")); }
-    catch (ex) { err.textContent = ex.message; } finally { busy(btn, false); }
+    catch (ex) { err.textContent = ex.status === 404 ? "Password reset by e-mail is not available on this server. Please ask an Administrator to reset your password." : ex.message; } finally { busy(btn, false); }
   });
   page(app, h("div", { class: "auth-card" }, h("h1", {}, "Choose a new password"), h("p", { class: "sub" }, `Hello ${me.username}. Your password was reset by an Administrator, so it must be changed before anything else opens.`), form), { back: false });
   setTimeout(() => cur.input.focus(), 80);

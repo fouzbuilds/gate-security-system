@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Muhammad Ahmar. See LICENSE.
 """Quick demo mode used by the notebook: fills an EMPTY system only (never overwrites real data)."""
 import os
 

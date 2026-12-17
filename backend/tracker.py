@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Muhammad Ahmar. See LICENSE.
 """
 tracker.py
 A small, dependency-free centroid tracker: matches this frame's detections to
@@ -74,6 +75,7 @@ class CentroidTracker:
                 continue
             cx, cy = centroids[di]
             self._tracks[self._next_id] = Track(self._next_id, cx, cy, box, cls, conf)
+            used_tracks.add(self._next_id)          # just seen, so not "missed"
             self._next_id += 1
 
         for ti in list(self._tracks):

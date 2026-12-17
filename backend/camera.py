@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Muhammad Ahmar. See LICENSE.
 """
 camera.py
 Handles the camera connection so the rest of the app never has to care whether a frame came
@@ -58,6 +59,7 @@ class CameraManager:
         self.detail = ""
         self._primary_url = ""
         self._fallback_path = ""
+        self.session = 0              # +1 whenever the picture source (re)starts
         self._stop = False
         self._reconfigured = False
         self._thread = None
@@ -158,6 +160,7 @@ class CameraManager:
                 self._handle_primary_down()
                 continue
 
+            self.session += 1
             self._set_status("live", self._primary_url)
             fails = 0
             while not self._stop and not self._reconfigured:
@@ -201,6 +204,7 @@ class CameraManager:
                 time.sleep(1)
             return
 
+        self.session += 1
         fps = cap.get(cv2.CAP_PROP_FPS)
         fps = fps if fps and 5 <= fps <= 60 else 25.0         # play at the video's own speed, not as fast as possible
         frame_time = 1.0 / fps
@@ -221,6 +225,7 @@ class CameraManager:
                 cap = self._open(self._fallback_path)
                 if cap is None:
                     break
+                self.session += 1              # the clip starts again
                 continue
             bad_reads = 0
             self._set_frame(frame)
