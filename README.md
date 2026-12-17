@@ -2,6 +2,11 @@
 
 **Version 3.6** · Built by **Muhammad Ahmar** — BS Artificial Intelligence student at the University of Layyah · [GitHub](https://github.com/itxAhmar) · [LinkedIn](https://www.linkedin.com/in/muhammad-ahmar-5270b3390) · Licensed under MIT (see `LICENSE`, `NOTICE`).
 
+![Gate Security System demo — live vehicle and plate detection at the university gate](docs/demo.gif)
+
+*Live detection at the university gate: vehicles and number plates detected in real time, entry and exit recorded automatically.*
+
+
 A security-gate assistant for a university. A camera watches the gate, the software finds each vehicle and its number
 plate, reads it, checks it against the approved faculty/staff vehicles and records every **entry** and **exit** with
 pictures. Guards see the result at once (matched / unknown / unreadable) and make the decision; administrators manage
@@ -157,3 +162,8 @@ Sources: Ultralytics assets (vehicle), [MorseTechLab](https://huggingface.co/mor
 **CPU/GPU:** CUDA, then DirectML, then CPU. For NVIDIA: `pip uninstall onnxruntime`, `pip install onnxruntime-gpu`; for Windows DirectML use `onnxruntime-directml`. `UGV_DEVICE=cpu` forces CPU. The card shows the provider in use. These notes replace any earlier "CPU only" statement.
 
 **Testing:** `python -m pytest tests`, then `python download_models.py --all`, then Test/Apply in Settings.
+
+## Contributors
+
+- **Muhammad Ahmar** ([@itxAhmar](https://github.com/itxAhmar)) — author and maintainer
+- **Fouz Khan** ([@fouzbuilds](https://github.com/fouzbuilds)) — collaborator; helped out with the heavy accuracy update (v3.6): multi-frame voting, plate crop enhancement, Pakistani plate format correction with fuzzy database match, and the Ultra tier plan. See [CONTRIBUTORS.md](CONTRIBUTORS.md).
