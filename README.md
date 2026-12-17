@@ -2,6 +2,11 @@
 
 **Version 3.6** · Built by **Muhammad Ahmar** — BS Artificial Intelligence student at the University of Layyah · [GitHub](https://github.com/itxAhmar) · [LinkedIn](https://www.linkedin.com/in/muhammad-ahmar-5270b3390) · Licensed under MIT (see `LICENSE`, `NOTICE`).
 
+![Gate Security System demo — live vehicle and plate detection at the university gate](docs/demo.gif)
+
+*Live detection at the university gate: vehicles and number plates detected in real time, entry and exit recorded automatically.*
+
+
 A security-gate assistant for a university. A camera watches the gate, the software finds each vehicle and its number
 plate, reads it, checks it against the approved faculty/staff vehicles and records every **entry** and **exit** with
 pictures. Guards see the result at once (matched / unknown / unreadable) and make the decision; administrators manage
