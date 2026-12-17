@@ -162,3 +162,8 @@ Sources: Ultralytics assets (vehicle), [MorseTechLab](https://huggingface.co/mor
 **CPU/GPU:** CUDA, then DirectML, then CPU. For NVIDIA: `pip uninstall onnxruntime`, `pip install onnxruntime-gpu`; for Windows DirectML use `onnxruntime-directml`. `UGV_DEVICE=cpu` forces CPU. The card shows the provider in use. These notes replace any earlier "CPU only" statement.
 
 **Testing:** `python -m pytest tests`, then `python download_models.py --all`, then Test/Apply in Settings.
+
+## Contributors
+
+- **Muhammad Ahmar** ([@itxAhmar](https://github.com/itxAhmar)) — author and maintainer
+- **Fouz Khan** ([@fouzbuilds](https://github.com/fouzbuilds)) — collaborator; helped out with the heavy accuracy update (v3.6): multi-frame voting, plate crop enhancement, Pakistani plate format correction with fuzzy database match, and the Ultra tier plan. See [CONTRIBUTORS.md](CONTRIBUTORS.md).
